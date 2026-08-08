@@ -150,7 +150,7 @@ jobs:
           npm run accept:package -- --vsix $vsix
 
       - name: Preserve accepted VSIX
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-speak-${{ matrix.vsix_target }}
           path: agent-speak-${{ matrix.vsix_target }}-*.vsix
