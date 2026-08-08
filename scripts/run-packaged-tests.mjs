@@ -87,6 +87,18 @@ if (!vscodeExecutablePath) {
         version: "stable"
       });
 }
+
+// @vscode/test-electron 2.5 resolves the historical macOS executable name
+// `Electron`, while current stable archives ship the sibling executable `Code`.
+if (!(await accessible(vscodeExecutablePath)) && process.platform === "darwin") {
+  const currentMacosExecutable = path.join(
+    path.dirname(vscodeExecutablePath),
+    "Code"
+  );
+  if (await accessible(currentMacosExecutable)) {
+    vscodeExecutablePath = currentMacosExecutable;
+  }
+}
 await access(vscodeExecutablePath);
 
 const vscodeCliPath =
