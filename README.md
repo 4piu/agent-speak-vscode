@@ -74,6 +74,18 @@ The extracted provider release must contain `LICENSE`, `THIRD_PARTY.md`, and
 Additional `utterpipe-*` executables can be placed in the directory opened by
 **Agent Speak: Open Provider Folder**.
 
+## Remote SSH
+
+Agent Speak supports Remote SSH windows in VS Code Desktop. The extension is a
+local UI extension, so its bundled runtime, profile, providers, MCP child, and
+audio output stay on the desktop even while the workspace and integrated
+terminal are on an SSH host. Nothing needs to be installed on the remote host.
+
+In a Remote SSH window, run **Agent Speak: Show Host Diagnostics** to inspect
+the detected remote mode and the local runtime target and paths. Set up Agent
+Speak and invoke its MCP tools normally; speech should play from the desktop's
+audio device.
+
 ## Continuous integration
 
 Pushes and pull requests run the Linux build and unit tests. To exercise all

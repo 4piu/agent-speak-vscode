@@ -69,6 +69,10 @@
         "title": "Agent Speak: Show Audio Devices"
       },
       {
+        "command": "agentSpeak.showHostDiagnostics",
+        "title": "Agent Speak: Show Host Diagnostics"
+      },
+      {
         "command": "agentSpeak.openProviderFolder",
         "title": "Agent Speak: Open Provider Folder"
       },

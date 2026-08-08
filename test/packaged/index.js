@@ -13,6 +13,7 @@ const expectedCommands = [
   "agentSpeak.selectProfile",
   "agentSpeak.setup",
   "agentSpeak.showDevices",
+  "agentSpeak.showHostDiagnostics",
   "agentSpeak.showLogs",
   "agentSpeak.showVoices",
   "agentSpeak.validateProfile"
@@ -140,6 +141,18 @@ async function run() {
   const providerDirectory = path.join(globalStorage, "providers", "bin");
   assert.equal((await stat(globalStorage)).isDirectory(), true);
   assert.equal((await stat(providerDirectory)).isDirectory(), true);
+
+  const diagnostics = await vscode.commands.executeCommand(
+    "agentSpeak.showHostDiagnostics"
+  );
+  assert.equal(diagnostics.extensionHostPolicy, "local UI");
+  assert.equal(diagnostics.remoteName, vscode.env.remoteName ?? null);
+  assert.equal(diagnostics.runtimeTarget, expectedTarget());
+  assert.equal(diagnostics.extensionPath, extension.extensionPath);
+  assert.equal(diagnostics.globalStoragePath, globalStorage);
+  assert.equal(diagnostics.executablePath, runtimeExecutable);
+  assert.equal(diagnostics.providerDirectoryPath, providerDirectory);
+  assert.equal(diagnostics.mcpWorkingDirectory, globalStorage);
 
   await assert.rejects(
     access(path.join(globalStorage, "config.toml")),

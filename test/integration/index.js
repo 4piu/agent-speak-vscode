@@ -8,6 +8,7 @@ const expectedCommands = [
   "agentSpeak.selectProfile",
   "agentSpeak.setup",
   "agentSpeak.showDevices",
+  "agentSpeak.showHostDiagnostics",
   "agentSpeak.showLogs",
   "agentSpeak.showVoices",
   "agentSpeak.validateProfile"
@@ -29,6 +30,13 @@ async function run() {
   for (const command of expectedCommands) {
     assert.ok(registeredCommands.has(command), `${command} was not registered`);
   }
+
+  const diagnostics = await vscode.commands.executeCommand(
+    "agentSpeak.showHostDiagnostics"
+  );
+  assert.equal(diagnostics.extensionHostPolicy, "local UI");
+  assert.equal(diagnostics.remoteName, vscode.env.remoteName ?? null);
+  assert.equal(diagnostics.runtimeTarget, `${process.platform}-${process.arch}`);
 
   await vscode.commands.executeCommand("agentSpeak.showVoices");
   await vscode.commands.executeCommand("agentSpeak.showDevices");

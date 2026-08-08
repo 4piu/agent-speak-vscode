@@ -85,6 +85,9 @@ class AgentSpeakExtension {
       this.registerCommand("agentSpeak.showDevices", () =>
         this.runAndShow("Audio devices", ["devices"])
       ),
+      this.registerCommand("agentSpeak.showHostDiagnostics", () =>
+        this.showHostDiagnostics()
+      ),
       this.registerCommand("agentSpeak.openProviderFolder", () =>
         this.openProviderFolder()
       ),
@@ -213,6 +216,7 @@ class AgentSpeakExtension {
       canSelectFiles: true,
       canSelectFolders: false,
       canSelectMany: false,
+      defaultUri: vscode.Uri.file(path.dirname(this.activeProfile().fsPath)),
       filters: { TOML: ["toml"] },
       openLabel: "Use Agent Speak Profile",
       title: "Select an Agent Speak profile"
@@ -257,6 +261,42 @@ class AgentSpeakExtension {
       profile.fsPath
     ]);
     this.definitionChanged.fire();
+  }
+
+  private async showHostDiagnostics(): Promise<Record<string, unknown>> {
+    const diagnostics = {
+      extensionHostPolicy: "local UI",
+      remoteName: vscode.env.remoteName ?? null,
+      runtimeTarget: resolveTarget(),
+      extensionPath: this.context.extensionUri.fsPath,
+      globalStoragePath: this.context.globalStorageUri.fsPath,
+      profilePath: this.activeProfile().fsPath,
+      executablePath: this.executable.fsPath,
+      providerDirectoryPath: this.providerDirectory.fsPath,
+      mcpWorkingDirectory: this.context.globalStorageUri.fsPath
+    };
+
+    this.output.appendLine("\nHost diagnostics");
+    this.output.appendLine(
+      `Extension host policy: ${diagnostics.extensionHostPolicy}`
+    );
+    this.output.appendLine(
+      `Remote workspace: ${diagnostics.remoteName ?? "none (local window)"}`
+    );
+    this.output.appendLine(`Runtime target: ${diagnostics.runtimeTarget}`);
+    this.output.appendLine(`Extension path: ${diagnostics.extensionPath}`);
+    this.output.appendLine(`Global storage: ${diagnostics.globalStoragePath}`);
+    this.output.appendLine(`Profile: ${diagnostics.profilePath}`);
+    this.output.appendLine(`MCP executable: ${diagnostics.executablePath}`);
+    this.output.appendLine(
+      `Provider directory: ${diagnostics.providerDirectoryPath}`
+    );
+    this.output.appendLine(
+      `MCP working directory: ${diagnostics.mcpWorkingDirectory}`
+    );
+    this.output.show(true);
+
+    return diagnostics;
   }
 
   private async openProviderFolder(): Promise<void> {
