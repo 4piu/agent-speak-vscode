@@ -78,6 +78,28 @@ async function accessible(filename) {
   }
 }
 
+async function removeTestRoot(testRoot) {
+  try {
+    await rm(testRoot, {
+      force: true,
+      maxRetries: process.platform === "win32" ? 10 : 0,
+      recursive: true,
+      retryDelay: 200
+    });
+  } catch (error) {
+    if (
+      process.platform === "win32" &&
+      (error?.code === "EBUSY" || error?.code === "EPERM")
+    ) {
+      process.stderr.write(
+        `Packaged test data retained because VS Code still holds a file: ${testRoot}\n`
+      );
+      return;
+    }
+    throw error;
+  }
+}
+
 const vsix = requiredAbsoluteArgument("--vsix");
 await access(vsix);
 
@@ -180,7 +202,7 @@ try {
   process.stdout.write("Packaged extension-host acceptance passed.\n");
 } finally {
   if (succeeded && process.env.KEEP_PACKAGED_TEST_DATA !== "1") {
-    await rm(testRoot, { force: true, recursive: true });
+    await removeTestRoot(testRoot);
   } else {
     process.stderr.write(`Packaged test data retained at ${testRoot}\n`);
   }
