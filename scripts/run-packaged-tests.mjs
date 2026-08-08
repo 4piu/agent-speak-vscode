@@ -3,7 +3,11 @@ import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runTests } from "@vscode/test-electron";
+import {
+  downloadAndUnzipVSCode,
+  resolveCliPathFromVSCodeExecutablePath,
+  runTests
+} from "@vscode/test-electron";
 
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -58,25 +62,36 @@ function defaultVscodeExecutable() {
   return undefined;
 }
 
-function defaultVscodeCli() {
-  if (process.platform === "darwin") {
-    return "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+async function accessible(filename) {
+  if (!filename) {
+    return false;
   }
-  return undefined;
+  try {
+    await access(filename);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const vsix = requiredAbsoluteArgument("--vsix");
 await access(vsix);
 
-const vscodeExecutablePath =
-  process.env.VSCODE_EXECUTABLE_PATH ?? defaultVscodeExecutable();
-const vscodeCliPath = process.env.VSCODE_CLI_PATH ?? defaultVscodeCli();
-if (!vscodeExecutablePath || !vscodeCliPath) {
-  throw new Error(
-    "set VSCODE_EXECUTABLE_PATH and VSCODE_CLI_PATH for packaged acceptance"
-  );
+let vscodeExecutablePath = process.env.VSCODE_EXECUTABLE_PATH;
+if (!vscodeExecutablePath) {
+  const systemExecutable = defaultVscodeExecutable();
+  vscodeExecutablePath = (await accessible(systemExecutable))
+    ? systemExecutable
+    : await downloadAndUnzipVSCode({
+        cachePath: path.join(repositoryRoot, ".vscode-test"),
+        version: "stable"
+      });
 }
 await access(vscodeExecutablePath);
+
+const vscodeCliPath =
+  process.env.VSCODE_CLI_PATH ??
+  resolveCliPathFromVSCodeExecutablePath(vscodeExecutablePath);
 await access(vscodeCliPath);
 
 // VS Code creates a Unix-domain IPC socket below --user-data-dir. macOS limits

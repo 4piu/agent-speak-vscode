@@ -48,10 +48,11 @@ npm run accept:package -- \
   --vsix "$PWD/agent-speak-darwin-arm64-0.0.1.vsix"
 ```
 
-Set `VSCODE_EXECUTABLE_PATH` and `VSCODE_CLI_PATH` to test a non-default VS
-Code installation. Successful runs remove their temporary user-data and
-extensions directories; set `KEEP_PACKAGED_TEST_DATA=1` to retain them for
-inspection.
+The harness uses the standard macOS installation when present and otherwise
+downloads stable VS Code through `@vscode/test-electron`. Set
+`VSCODE_EXECUTABLE_PATH` and optionally `VSCODE_CLI_PATH` to test a different
+installation. Successful runs remove their temporary user-data and extensions
+directories; set `KEEP_PACKAGED_TEST_DATA=1` to retain them for inspection.
 
 Install the resulting VSIX with **Extensions: Install from VSIX...** in VS
 Code. Use **Agent Speak: Set Up** to create a local profile or select an
