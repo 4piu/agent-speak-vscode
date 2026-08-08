@@ -63,8 +63,13 @@ On Linux, runtime staging also requires the self-contained eSpeak provider:
 ```sh
 npm run stage:runtime -- \
   --agent-speak /absolute/path/to/agent-speak \
-  --espeak-provider /absolute/path/to/utterpipe-espeak-ng
+  --espeak-provider /absolute/path/to/utterpipe-espeak-ng \
+  --espeak-distribution /absolute/path/to/extracted/provider-release
 ```
+
+The extracted provider release must contain `LICENSE`, `THIRD_PARTY.md`, and
+`THIRD_PARTY_LICENSES.html`. Staging copies and hashes these files under
+`runtime/licenses/utterpipe-espeak-ng` so they are carried by the Linux VSIX.
 
 Additional `utterpipe-*` executables can be placed in the directory opened by
 **Agent Speak: Open Provider Folder**.
@@ -81,5 +86,5 @@ notarization, provenance, and third-party notice requirements are complete.
 ## License
 
 Apache-2.0. The Linux package also includes separately licensed eSpeak NG
-components; its distribution notices will be included before that package is
-published.
+components and carries their license and distribution notices under
+`runtime/licenses/utterpipe-espeak-ng`.

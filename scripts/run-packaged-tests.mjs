@@ -31,11 +31,15 @@ function requiredAbsoluteArgument(name) {
 }
 
 function run(executable, arguments_, options = {}) {
-  const result = spawnSync(executable, arguments_, {
+  const shell = options.shell ?? false;
+  const command = shell && process.platform === "win32"
+    ? `"${executable}"`
+    : executable;
+  const result = spawnSync(command, arguments_, {
     cwd: options.cwd ?? repositoryRoot,
     encoding: "utf8",
     env: process.env,
-    shell: false,
+    shell,
     timeout: options.timeoutMilliseconds ?? 30_000,
     windowsHide: true
   });
@@ -125,7 +129,10 @@ try {
     "--install-extension",
     vsix,
     "--force"
-  ], { timeoutMilliseconds: 60_000 });
+  ], {
+    shell: process.platform === "win32",
+    timeoutMilliseconds: 60_000
+  });
 
   process.env.AGENT_SPEAK_PACKAGED_EXTENSIONS_DIR = extensionsDirectory;
   process.env.AGENT_SPEAK_PACKAGED_USER_DATA_DIR = userDataDirectory;

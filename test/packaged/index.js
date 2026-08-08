@@ -22,6 +22,17 @@ async function sha256(filename) {
   return createHash("sha256").update(await readFile(filename)).digest("hex");
 }
 
+function expectedTarget() {
+  const target = `${process.platform}-${process.arch}`;
+  assert.ok(
+    new Set(["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"]).has(
+      target
+    ),
+    `unsupported packaged-test target: ${target}`
+  );
+  return target;
+}
+
 async function run() {
   const extensionsDirectory =
     process.env.AGENT_SPEAK_PACKAGED_EXTENSIONS_DIR;
@@ -57,8 +68,11 @@ async function run() {
   );
   const runtimeManifest = JSON.parse(await readFile(runtimeManifestPath, "utf8"));
   assert.equal(runtimeManifest.schema_version, 1);
-  assert.equal(runtimeManifest.target, `darwin-${process.arch}`);
-  assert.equal(runtimeManifest.providers.length, 0);
+  assert.equal(runtimeManifest.target, expectedTarget());
+  assert.equal(
+    runtimeManifest.providers.length,
+    process.platform === "linux" ? 1 : 0
+  );
 
   const runtimeExecutable = path.join(
     extension.extensionPath,
@@ -68,7 +82,10 @@ async function run() {
   );
   const runtimeStat = await stat(runtimeExecutable);
   assert.equal(runtimeStat.isFile(), true);
-  await access(runtimeExecutable, fsConstants.X_OK);
+  await access(
+    runtimeExecutable,
+    process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK
+  );
   assert.equal(
     await sha256(runtimeExecutable),
     runtimeManifest.agent_speak.sha256
@@ -81,6 +98,38 @@ async function run() {
   });
   assert.equal(version.status, 0, version.stderr);
   assert.equal(version.stdout.trim(), runtimeManifest.agent_speak.reported_version);
+
+  if (process.platform === "linux") {
+    const provider = runtimeManifest.providers[0];
+    assert.equal(provider.filename, "utterpipe-espeak-ng");
+    assert.deepEqual(
+      provider.legal_files.map((entry) => entry.filename).sort(),
+      [
+        "licenses/utterpipe-espeak-ng/LICENSE",
+        "licenses/utterpipe-espeak-ng/THIRD_PARTY.md",
+        "licenses/utterpipe-espeak-ng/THIRD_PARTY_LICENSES.html"
+      ]
+    );
+
+    const providerExecutable = path.join(
+      extension.extensionPath,
+      "runtime",
+      "bin",
+      provider.filename
+    );
+    await access(providerExecutable, fsConstants.X_OK);
+    assert.equal(await sha256(providerExecutable), provider.sha256);
+
+    for (const entry of provider.legal_files) {
+      const filename = path.join(
+        extension.extensionPath,
+        "runtime",
+        ...entry.filename.split("/")
+      );
+      assert.equal((await stat(filename)).isFile(), true);
+      assert.equal(await sha256(filename), entry.sha256);
+    }
+  }
 
   const globalStorage = path.join(
     userDataDirectory,

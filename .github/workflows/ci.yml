@@ -29,10 +29,30 @@ jobs:
 
       - run: npm run check
 
-  packaged-macos:
-    name: Packaged macOS ARM64
-    runs-on: macos-15
-    timeout-minutes: 20
+  packaged:
+    name: Packaged ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS ARM64
+            runner: macos-15
+            native_target: aarch64-apple-darwin
+            vsix_target: darwin-arm64
+          - name: macOS x64
+            runner: macos-15-intel
+            native_target: x86_64-apple-darwin
+            vsix_target: darwin-x64
+          - name: Windows x64
+            runner: windows-latest
+            native_target: x86_64-pc-windows-msvc
+            vsix_target: win32-x64
+          - name: Linux x64
+            runner: ubuntu-latest
+            native_target: x86_64-unknown-linux-gnu
+            vsix_target: linux-x64
 
     steps:
       - uses: actions/checkout@v5
@@ -44,10 +64,12 @@ jobs:
 
       - run: npm ci
 
-      - name: Download pinned Agent Speak runtime
+      - name: Download pinned Agent Speak runtime (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           version="$(node -p "require('./runtime/expected.json').agent_speak_version")"
-          target="aarch64-apple-darwin"
+          target="${{ matrix.native_target }}"
           archive="agent-speak-v$version-$target.tar.gz"
           release="https://github.com/4piu/agent-speak/releases/download/v$version"
           curl -fL --retry 3 --show-error -o "$RUNNER_TEMP/$archive" \
@@ -59,12 +81,77 @@ jobs:
           echo "AGENT_SPEAK_BINARY=$RUNNER_TEMP/${archive%.tar.gz}/agent-speak" \
             >> "$GITHUB_ENV"
 
+      - name: Download pinned Agent Speak runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = node -p "require('./runtime/expected.json').agent_speak_version"
+          $target = "${{ matrix.native_target }}"
+          $archive = "agent-speak-v$version-$target.zip"
+          $release = "https://github.com/4piu/agent-speak/releases/download/v$version"
+          $archivePath = Join-Path $env:RUNNER_TEMP $archive
+          $checksumPath = "$archivePath.sha256"
+          Invoke-WebRequest "$release/$archive" -OutFile $archivePath
+          Invoke-WebRequest "$release/$archive.sha256" -OutFile $checksumPath
+          $expectedHash = ((Get-Content $checksumPath).Trim() -split '\s+')[0]
+          $actualHash = (Get-FileHash $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -cne $expectedHash) {
+            throw "Agent Speak archive checksum mismatch"
+          }
+          Expand-Archive $archivePath -DestinationPath $env:RUNNER_TEMP
+          $distribution = Join-Path $env:RUNNER_TEMP $archive.Replace(".zip", "")
+          "AGENT_SPEAK_BINARY=$(Join-Path $distribution 'agent-speak.exe')" >> $env:GITHUB_ENV
+
+      - name: Download pinned eSpeak provider (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          version="$(node -p "require('./runtime/expected.json').linux_espeak_provider_version")"
+          target="${{ matrix.native_target }}"
+          archive="utterpipe-espeak-ng-v$version-$target.tar.gz"
+          release="https://github.com/4piu/utterpipe-espeak-ng/releases/download/v$version"
+          curl -fL --retry 3 --show-error -o "$RUNNER_TEMP/$archive" \
+            "$release/$archive"
+          curl -fL --retry 3 --show-error -o "$RUNNER_TEMP/$archive.sha256" \
+            "$release/$archive.sha256"
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c "$archive.sha256")
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$archive"
+          distribution="$RUNNER_TEMP/${archive%.tar.gz}"
+          echo "UTTERPIPE_ESPEAK_BINARY=$distribution/utterpipe-espeak-ng" \
+            >> "$GITHUB_ENV"
+          echo "UTTERPIPE_ESPEAK_DISTRIBUTION=$distribution" >> "$GITHUB_ENV"
+
       - run: npm run stage:runtime
 
-      - run: npm run package:vsix -- --target darwin-arm64
+      - run: npm run package:vsix -- --target ${{ matrix.vsix_target }}
 
-      - name: Exercise installed VSIX in an extension host
+      - name: Exercise installed VSIX in an extension host (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
         run: |
           extension_version="$(node -p "require('./package.json').version")"
           npm run accept:package -- \
-            --vsix "$GITHUB_WORKSPACE/agent-speak-darwin-arm64-$extension_version.vsix"
+            --vsix "$GITHUB_WORKSPACE/agent-speak-${{ matrix.vsix_target }}-$extension_version.vsix"
+
+      - name: Exercise installed VSIX in an extension host (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          extension_version="$(node -p "require('./package.json').version")"
+          xvfb-run -a npm run accept:package -- \
+            --vsix "$GITHUB_WORKSPACE/agent-speak-${{ matrix.vsix_target }}-$extension_version.vsix"
+
+      - name: Exercise installed VSIX in an extension host (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $extensionVersion = node -p "require('./package.json').version"
+          $vsix = Join-Path $env:GITHUB_WORKSPACE "agent-speak-${{ matrix.vsix_target }}-$extensionVersion.vsix"
+          npm run accept:package -- --vsix $vsix
+
+      - name: Preserve accepted VSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-speak-${{ matrix.vsix_target }}
+          path: agent-speak-${{ matrix.vsix_target }}-*.vsix
+          if-no-files-found: error

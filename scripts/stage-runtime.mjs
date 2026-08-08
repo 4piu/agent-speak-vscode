@@ -19,6 +19,12 @@ const repositoryRoot = path.resolve(
 );
 const runtimeDirectory = path.join(repositoryRoot, "runtime");
 const binaryDirectory = path.join(runtimeDirectory, "bin");
+const licenseDirectory = path.join(runtimeDirectory, "licenses");
+const espeakLicenseFiles = [
+  "LICENSE",
+  "THIRD_PARTY.md",
+  "THIRD_PARTY_LICENSES.html"
+];
 const expected = JSON.parse(
   await readFile(path.join(runtimeDirectory, "expected.json"), "utf8")
 );
@@ -103,6 +109,51 @@ async function stageExecutable(source, destinationName, expectedVersion, product
   };
 }
 
+async function stageEspeakLicenses(distribution) {
+  if (!distribution) {
+    throw new Error(
+      "provide --espeak-distribution /absolute/path/to/extracted/release"
+    );
+  }
+  if (!path.isAbsolute(distribution)) {
+    throw new Error("espeak distribution path must be absolute");
+  }
+  const distributionStat = await stat(distribution);
+  if (!distributionStat.isDirectory()) {
+    throw new Error(
+      `espeak distribution is not a directory: ${distribution}`
+    );
+  }
+
+  const destinationDirectory = path.join(
+    licenseDirectory,
+    "utterpipe-espeak-ng"
+  );
+  const temporaryDirectory = `${destinationDirectory}.staging`;
+  await rm(temporaryDirectory, { force: true, recursive: true });
+  await mkdir(temporaryDirectory, { recursive: true });
+
+  const legalFiles = [];
+  for (const filename of espeakLicenseFiles) {
+    const source = path.join(distribution, filename);
+    const sourceStat = await stat(source);
+    if (!sourceStat.isFile()) {
+      throw new Error(`required eSpeak legal file is not a regular file: ${source}`);
+    }
+    const destination = path.join(temporaryDirectory, filename);
+    await copyFile(source, destination);
+    legalFiles.push({
+      filename: path.posix.join("licenses", "utterpipe-espeak-ng", filename),
+      sha256: await sha256(destination)
+    });
+  }
+
+  await rm(destinationDirectory, { force: true, recursive: true });
+  await mkdir(licenseDirectory, { recursive: true });
+  await rename(temporaryDirectory, destinationDirectory);
+  return legalFiles;
+}
+
 await mkdir(binaryDirectory, { recursive: true });
 const currentTarget = target();
 const agentSpeak = await stageExecutable(
@@ -114,14 +165,22 @@ const agentSpeak = await stageExecutable(
 
 const providers = [];
 if (process.platform === "linux") {
-  providers.push(
-    await stageExecutable(
-      argument("--espeak-provider") ?? process.env.UTTERPIPE_ESPEAK_BINARY,
-      executableName("utterpipe-espeak-ng"),
-      expected.linux_espeak_provider_version,
-      "espeak-provider"
-    )
+  const provider = await stageExecutable(
+    argument("--espeak-provider") ?? process.env.UTTERPIPE_ESPEAK_BINARY,
+    executableName("utterpipe-espeak-ng"),
+    expected.linux_espeak_provider_version,
+    "espeak-provider"
   );
+  provider.legal_files = await stageEspeakLicenses(
+    argument("--espeak-distribution") ??
+      process.env.UTTERPIPE_ESPEAK_DISTRIBUTION
+  );
+  providers.push(provider);
+} else {
+  await rm(path.join(licenseDirectory, "utterpipe-espeak-ng"), {
+    force: true,
+    recursive: true
+  });
 }
 
 const manifest = {

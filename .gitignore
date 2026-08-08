@@ -5,4 +5,5 @@ dist/
 
 runtime/bin/*
 !runtime/bin/.gitkeep
+runtime/licenses/
 runtime/manifest.json

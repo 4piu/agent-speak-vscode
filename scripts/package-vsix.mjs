@@ -22,15 +22,16 @@ if (manifest.target !== requestedTarget) {
   );
 }
 
-const executable = path.join(
+const vsce = path.join(
   repositoryRoot,
   "node_modules",
-  ".bin",
-  process.platform === "win32" ? "vsce.cmd" : "vsce"
+  "@vscode",
+  "vsce",
+  "vsce"
 );
 const result = spawnSync(
-  executable,
-  ["package", "--no-dependencies", "--target", requestedTarget],
+  process.execPath,
+  [vsce, "package", "--no-dependencies", "--target", requestedTarget],
   {
     cwd: repositoryRoot,
     encoding: "utf8",
