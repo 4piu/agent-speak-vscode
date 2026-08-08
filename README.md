@@ -5,8 +5,8 @@ tools. The extension launches the existing Agent Speak MCP server; speech,
 playback policy, and optional TTS providers remain implemented by their native
 executables.
 
-This repository is in early development. The first milestone supports local
-VS Code Desktop installations only.
+This repository is in early development. The current milestone supports VS
+Code Desktop in local and Remote SSH windows.
 
 ## Architecture
 
@@ -55,8 +55,21 @@ installation. Successful runs remove their temporary user-data and extensions
 directories; set `KEEP_PACKAGED_TEST_DATA=1` to retain them for inspection.
 
 Install the resulting VSIX with **Extensions: Install from VSIX...** in VS
-Code. Use **Agent Speak: Set Up** to create a local profile or select an
-existing one.
+Code. On first activation, Agent Speak automatically creates an isolated local
+`config.toml` in the extension's global storage. The extension always uses this
+managed profile and passes its absolute path to Agent Speak, keeping it isolated
+from any separately installed host instance.
+
+Open **Agent Speak: Settings** from the Command Palette or the extension's gear
+menu to inspect local-host paths and access runtime tools. Use **Open
+config.toml** for the current configuration workflow. The extension validates
+the managed profile with its bundled Agent Speak runtime whenever that document
+is saved in VS Code. A human-friendly structured settings interface is being
+designed as the future primary configuration experience.
+
+The extension passes the managed profile's absolute path to every
+configuration-aware Agent Speak child, including the MCP server. The standalone
+voice and device inventory commands do not load a profile in Agent Speak 0.1.0.
 
 On Linux, runtime staging also requires the self-contained eSpeak provider:
 
@@ -82,9 +95,8 @@ audio output stay on the desktop even while the workspace and integrated
 terminal are on an SSH host. Nothing needs to be installed on the remote host.
 
 In a Remote SSH window, run **Agent Speak: Show Host Diagnostics** to inspect
-the detected remote mode and the local runtime target and paths. Set up Agent
-Speak and invoke its MCP tools normally; speech should play from the desktop's
-audio device.
+the detected remote mode and the local runtime target and paths. Invoke its MCP
+tools normally; speech should play from the desktop's audio device.
 
 ## Continuous integration
 

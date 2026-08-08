@@ -1,0 +1,150 @@
+# Settings UI design investigation
+
+Status: design work required before implementation
+
+Opened: 2026-08-08
+
+## Goal
+
+Let a person configure Agent Speak safely without needing to understand the
+complete TOML schema. Direct TOML editing remains an advanced and recovery
+route, not the primary settings experience.
+
+## Decisions already made
+
+- The extension automatically creates and exclusively uses its isolated
+  `config.toml` under local VS Code global storage.
+- That managed TOML profile is the authoritative configuration passed to every
+  configuration-aware Agent Speak process.
+- The extension does not import a host Agent Speak profile.
+- The settings experience and all profile paths remain on the desktop UI host
+  in Remote SSH windows.
+- **Open config.toml** opens the authoritative file in VS Code's normal text
+  editor. The extension validates the profile whenever that document is saved.
+- A plain textarea embedded in a webview is not an acceptable settings UI.
+
+## Configuration inventory
+
+| Area | Likely controls | Dynamic or compound behavior |
+| --- | --- | --- |
+| General | Profile-name text field | `schema_version` is managed and read-only. |
+| Permissions | Checkboxes with explicit risk descriptions | Tool availability changes after apply. |
+| Playback | Numeric controls and concurrency choices | Gain values and allowed/default concurrency have cross-field constraints. |
+| Outputs | Default-target selector and target cards | Device inventory is runtime-discovered; targets are structured records. |
+| Speech | Enable switch, backend and voice selectors, character limit | Voices and installed provider executables are runtime-discovered. |
+| Logging | Level selector, history switches, path picker | History path is conditional and must resolve on the local host. |
+| Audio cues | Add/edit/remove cards for speech and audio-file cues | Fields depend on cue kind; audio files need a local file picker. |
+| Providers | Schema-driven controls, catalogs, and management actions | Provider schemas, resources, licenses, imports, and secrets vary by provider. |
+
+## VS Code native Settings UI
+
+`contributes.configuration` can render booleans, strings, numbers, fixed enums,
+primitive arrays, and simple flat objects. It does not directly provide:
+
+- sliders;
+- file or folder pickers;
+- runtime-populated dropdowns for voices, devices, providers, or catalogs;
+- a friendly editor for nested arrays of records such as output targets or
+  audio cues;
+- cross-field validation; or
+- a way to bind controls directly to values stored in `config.toml`.
+
+Native extension settings are persisted in VS Code's `settings.json`. Mirroring
+profile fields there would create two authorities and ambiguous behavior when
+the TOML backup is edited. For that reason, native settings should be reserved
+for future extension behavior that is genuinely separate from the Agent Speak
+profile. They should not be the primary profile editor.
+
+## Candidate implementations
+
+### 1. Schema-driven custom settings view — preferred direction
+
+Keep the managed TOML profile authoritative. Render normal form controls in a
+VS Code webview, populated from a typed, machine-readable projection of the
+profile and runtime inventory. Submit structured patches, validate them through
+Agent Speak, and atomically update the profile only on success.
+
+The form should use VS Code theme variables, keyboard navigation, visible
+labels, descriptions, validation summaries, and standard undo expectations.
+Dynamic selectors should come from Agent Speak's voice, device, and provider
+inspection commands rather than duplicated extension constants.
+
+This likely requires a small Agent Speak configuration API or CLI surface that
+can:
+
+- inspect the current profile as typed JSON without exposing secret values in
+  logs;
+- report field constraints and the current provider schemas;
+- apply a structured patch against an expected profile revision;
+- preserve fields it does not modify, including provider-defined values;
+- validate the complete result before an atomic replacement; and
+- return actionable field-level errors.
+
+Whether comments and formatting must be preserved exactly needs an explicit
+decision. If preservation is required, Agent Speak should own a TOML-aware edit
+implementation rather than duplicating its schema and mutation logic in the
+extension.
+
+### 2. Optional custom text editor
+
+Consider a `CustomTextEditorProvider` for the managed profile. This would tie a
+form to a real VS Code text document and provide familiar save, dirty-state,
+undo, and external-change behavior, while **Reopen Editor With... Text Editor**
+remains the advanced route. It still needs a safe typed parse/patch mechanism
+and a strategy for provider-defined fields.
+
+### 3. `contributes.configuration` plus generated TOML
+
+This is attractive visually but makes `settings.json` the real authority and
+turns `config.toml` into generated output. Supporting direct TOML edits then
+requires two-way synchronization and conflict resolution. Do not choose this
+without deliberately dropping TOML editing as a supported configuration path.
+
+### 4. Extension-side TOML parsing and full serialization
+
+This avoids core changes but duplicates Agent Speak's schema, risks discarding
+comments or future provider fields, and can drift from the pinned runtime.
+Avoid unless a proven formatting-preserving patch library and versioned schema
+contract make the maintenance cost acceptable.
+
+## Questions to resolve
+
+1. What machine-readable inspect/patch interface should Agent Speak expose?
+2. Must UI edits preserve TOML comments and ordering exactly?
+3. Should applying a valid change immediately restart the MCP definition, or
+   offer an explicit **Apply** boundary for disruptive backend changes?
+4. How should credentials be entered, revealed, and stored while providers
+   currently consume plaintext `provider_options`?
+5. How should missing providers and disconnected output devices appear without
+   silently rewriting the configured value?
+6. Which provider management actions belong in Settings, and which should stay
+   explicit commands because they download assets, require licenses, or delete
+   data?
+7. Should voice/audio previews be offered, and what confirmation and gain
+   policy applies to those audible side effects?
+
+## Proposed delivery slices
+
+1. Read-only overview of effective permissions, playback policy, selected
+   output, TTS backend, and validation state.
+2. Editable stable core scalars: profile name, permissions, playback limits,
+   TTS enabled/character limit, and logging.
+3. Runtime-backed system voice and output-target editors.
+4. Structured audio-cue management with local file selection.
+5. Provider-schema controls and catalog/resource management.
+
+Each slice must continue to offer **Open config.toml** and must fail without
+replacing the active profile when complete validation does not pass.
+
+## Acceptance criteria
+
+- A typical user can configure native system speech without editing TOML.
+- The interface explains security-sensitive permissions before enabling them.
+- Dynamic choices reflect the local desktop host in local and Remote SSH
+  windows.
+- Invalid edits identify their fields and never replace the last valid profile.
+- Applying a valid edit refreshes the MCP definition predictably.
+- Unknown and provider-defined profile data is not silently discarded.
+- Keyboard-only navigation, screen-reader labels, and VS Code light, dark, and
+  high-contrast themes are supported.
+- The TOML editor remains a reliable advanced and recovery route.

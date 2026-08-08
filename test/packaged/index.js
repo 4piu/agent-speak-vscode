@@ -10,13 +10,11 @@ const extensionIdentifier = "4piu.agent-speak";
 const expectedCommands = [
   "agentSpeak.openProfile",
   "agentSpeak.openProviderFolder",
-  "agentSpeak.selectProfile",
-  "agentSpeak.setup",
+  "agentSpeak.openSettings",
   "agentSpeak.showDevices",
   "agentSpeak.showHostDiagnostics",
   "agentSpeak.showLogs",
-  "agentSpeak.showVoices",
-  "agentSpeak.validateProfile"
+  "agentSpeak.showVoices"
 ];
 
 async function sha256(filename) {
@@ -56,6 +54,13 @@ async function run() {
     extension.packageJSON.contributes?.mcpServerDefinitionProviders,
     [{ id: extensionIdentifier, label: "Agent Speak" }]
   );
+  assert.deepEqual(extension.packageJSON.contributes?.menus?.["extension/context"], [
+    {
+      command: "agentSpeak.openSettings",
+      group: "2_configure",
+      when: `extension == ${extensionIdentifier}`
+    }
+  ]);
 
   const registeredCommands = new Set(await vscode.commands.getCommands(true));
   for (const command of expectedCommands) {
@@ -154,11 +159,12 @@ async function run() {
   assert.equal(diagnostics.providerDirectoryPath, providerDirectory);
   assert.equal(diagnostics.mcpWorkingDirectory, globalStorage);
 
-  await assert.rejects(
-    access(path.join(globalStorage, "config.toml")),
-    /ENOENT/,
-    "activation must not create a profile before explicit setup"
-  );
+  const managedProfile = path.join(globalStorage, "config.toml");
+  await access(managedProfile, fsConstants.F_OK);
+  const profileSource = await readFile(managedProfile, "utf8");
+  assert.match(profileSource, /^schema_version = 1$/m);
+  assert.match(profileSource, /^profile_name = "local"$/m);
+  assert.equal(diagnostics.profilePath, managedProfile);
 
   await vscode.commands.executeCommand("agentSpeak.showVoices");
   await vscode.commands.executeCommand("agentSpeak.showDevices");

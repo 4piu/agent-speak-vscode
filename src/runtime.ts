@@ -4,7 +4,6 @@ import expectedRuntime from "../runtime/expected.json";
 
 export const AGENT_SPEAK_VERSION = expectedRuntime.agent_speak_version;
 export const MCP_PROVIDER_ID = "4piu.agent-speak";
-export const PROFILE_URI_STATE_KEY = "agentSpeak.profileUri";
 
 export type SupportedTarget =
   | "darwin-arm64"
@@ -38,10 +37,18 @@ export function executableName(
 }
 
 export function buildServeArguments(profilePath: string): string[] {
+  return buildConfiguredArguments(["serve"], profilePath);
+}
+
+export function buildConfiguredArguments(
+  command: readonly string[],
+  profilePath: string,
+  remainingArguments: readonly string[] = []
+): string[] {
   if (!path.isAbsolute(profilePath)) {
     throw new Error("the Agent Speak profile path must be absolute");
   }
-  return ["serve", "--config", profilePath];
+  return [...command, "--config", profilePath, ...remainingArguments];
 }
 
 export interface ControlledPathOptions {

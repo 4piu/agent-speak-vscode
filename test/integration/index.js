@@ -5,13 +5,11 @@ const extensionIdentifier = "4piu.agent-speak";
 const expectedCommands = [
   "agentSpeak.openProfile",
   "agentSpeak.openProviderFolder",
-  "agentSpeak.selectProfile",
-  "agentSpeak.setup",
+  "agentSpeak.openSettings",
   "agentSpeak.showDevices",
   "agentSpeak.showHostDiagnostics",
   "agentSpeak.showLogs",
-  "agentSpeak.showVoices",
-  "agentSpeak.validateProfile"
+  "agentSpeak.showVoices"
 ];
 
 async function run() {
@@ -24,6 +22,13 @@ async function run() {
     extension.packageJSON.contributes?.mcpServerDefinitionProviders;
   assert.deepEqual(contribution, [
     { id: extensionIdentifier, label: "Agent Speak" }
+  ]);
+  assert.deepEqual(extension.packageJSON.contributes?.menus?.["extension/context"], [
+    {
+      command: "agentSpeak.openSettings",
+      group: "2_configure",
+      when: `extension == ${extensionIdentifier}`
+    }
   ]);
 
   const registeredCommands = new Set(await vscode.commands.getCommands(true));

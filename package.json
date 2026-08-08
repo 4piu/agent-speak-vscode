@@ -45,20 +45,8 @@
     ],
     "commands": [
       {
-        "command": "agentSpeak.setup",
-        "title": "Agent Speak: Set Up"
-      },
-      {
         "command": "agentSpeak.openProfile",
         "title": "Agent Speak: Open Profile"
-      },
-      {
-        "command": "agentSpeak.selectProfile",
-        "title": "Agent Speak: Select Existing Profile"
-      },
-      {
-        "command": "agentSpeak.validateProfile",
-        "title": "Agent Speak: Validate Profile"
       },
       {
         "command": "agentSpeak.showVoices",
@@ -73,6 +61,10 @@
         "title": "Agent Speak: Show Host Diagnostics"
       },
       {
+        "command": "agentSpeak.openSettings",
+        "title": "Agent Speak: Settings"
+      },
+      {
         "command": "agentSpeak.openProviderFolder",
         "title": "Agent Speak: Open Provider Folder"
       },
@@ -80,7 +72,16 @@
         "command": "agentSpeak.showLogs",
         "title": "Agent Speak: Show Logs"
       }
-    ]
+    ],
+    "menus": {
+      "extension/context": [
+        {
+          "command": "agentSpeak.openSettings",
+          "group": "2_configure",
+          "when": "extension == 4piu.agent-speak"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "npm run typecheck && node esbuild.mjs",

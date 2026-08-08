@@ -2,6 +2,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  buildConfiguredArguments,
   buildControlledPath,
   buildServeArguments,
   executableName,
@@ -37,6 +38,17 @@ describe("MCP launch construction", () => {
       "/profiles/config.toml"
     ]);
     assert.throws(() => buildServeArguments("config.toml"), /must be absolute/);
+  });
+
+  it("passes an explicit profile to every config-aware command", () => {
+    assert.deepEqual(
+      buildConfiguredArguments(["validate"], "/profiles/config.toml"),
+      ["validate", "--config", "/profiles/config.toml"]
+    );
+    assert.deepEqual(
+      buildConfiguredArguments(["provider", "info"], "/profiles/config.toml"),
+      ["provider", "info", "--config", "/profiles/config.toml"]
+    );
   });
 
   it("prepends managed directories and removes unsafe POSIX entries", () => {

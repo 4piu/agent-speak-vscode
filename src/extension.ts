@@ -7,13 +7,17 @@ import { CommandError, runCommand } from "./process";
 import {
   AGENT_SPEAK_VERSION,
   MCP_PROVIDER_ID,
-  PROFILE_URI_STATE_KEY,
+  buildConfiguredArguments,
   buildControlledPath,
   buildServeArguments,
   executableName,
   inheritedPathEnvironment,
   resolveTarget
 } from "./runtime";
+import {
+  type SettingsViewMessage,
+  settingsViewHtml
+} from "./settings";
 
 const OUTPUT_CHANNEL_NAME = "Agent Speak";
 
@@ -24,6 +28,7 @@ class AgentSpeakExtension {
   private readonly executable: vscode.Uri;
   private readonly managedProfile: vscode.Uri;
   private readonly providerDirectory: vscode.Uri;
+  private settingsPanel: vscode.WebviewPanel | undefined;
 
   public constructor(private readonly context: vscode.ExtensionContext) {
     this.output = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME);
@@ -49,6 +54,8 @@ class AgentSpeakExtension {
     resolveTarget();
     await vscode.workspace.fs.createDirectory(this.context.globalStorageUri);
     await vscode.workspace.fs.createDirectory(this.providerDirectory);
+    await this.ensureRuntime();
+    await this.ensureProfile();
 
     const provider: vscode.McpServerDefinitionProvider<vscode.McpStdioServerDefinition> = {
       onDidChangeMcpServerDefinitions: this.definitionChanged.event,
@@ -57,9 +64,7 @@ class AgentSpeakExtension {
         try {
           await this.ensureRuntime();
           const profile = await this.ensureProfile();
-          return profile === undefined
-            ? undefined
-            : this.createServerDefinition(profile);
+          return this.createServerDefinition(profile);
         } catch (error) {
           this.reportError("MCP startup", error);
           return undefined;
@@ -71,14 +76,7 @@ class AgentSpeakExtension {
       this.output,
       this.definitionChanged,
       vscode.lm.registerMcpServerDefinitionProvider(MCP_PROVIDER_ID, provider),
-      this.registerCommand("agentSpeak.setup", () => this.setUp()),
       this.registerCommand("agentSpeak.openProfile", () => this.openProfile()),
-      this.registerCommand("agentSpeak.selectProfile", () =>
-        this.selectExistingProfile()
-      ),
-      this.registerCommand("agentSpeak.validateProfile", () =>
-        this.validateProfile()
-      ),
       this.registerCommand("agentSpeak.showVoices", () =>
         this.runAndShow("Available voices", ["voices"])
       ),
@@ -88,8 +86,14 @@ class AgentSpeakExtension {
       this.registerCommand("agentSpeak.showHostDiagnostics", () =>
         this.showHostDiagnostics()
       ),
+      this.registerCommand("agentSpeak.openSettings", () =>
+        this.openSettings()
+      ),
       this.registerCommand("agentSpeak.openProviderFolder", () =>
         this.openProviderFolder()
+      ),
+      vscode.workspace.onDidSaveTextDocument((document) =>
+        this.validateSavedProfile(document)
       ),
       vscode.commands.registerCommand("agentSpeak.showLogs", () =>
         this.output.show(true)
@@ -98,7 +102,7 @@ class AgentSpeakExtension {
   }
 
   private createServerDefinition(
-    profile: vscode.Uri = this.activeProfile()
+    profile: vscode.Uri = this.managedProfile
   ): vscode.McpStdioServerDefinition {
     const inherited = inheritedPathEnvironment();
     const controlledPath = buildControlledPath({
@@ -118,21 +122,6 @@ class AgentSpeakExtension {
     return definition;
   }
 
-  private activeProfile(): vscode.Uri {
-    const stored = this.context.globalState.get<string>(PROFILE_URI_STATE_KEY);
-    if (stored !== undefined) {
-      try {
-        const parsed = vscode.Uri.parse(stored);
-        if (parsed.scheme === "file") {
-          return parsed;
-        }
-      } catch {
-        this.output.appendLine("Ignored an invalid saved profile URI.");
-      }
-    }
-    return this.managedProfile;
-  }
-
   private async ensureRuntime(): Promise<void> {
     try {
       await access(
@@ -149,118 +138,31 @@ class AgentSpeakExtension {
     }
   }
 
-  private async ensureProfile(): Promise<vscode.Uri | undefined> {
-    const active = this.activeProfile();
-    if (await this.fileExists(active)) {
-      return active;
-    }
-
-    const action = await vscode.window.showInformationMessage(
-      "Agent Speak needs a local profile before its MCP server can start.",
-      "Create Profile",
-      "Select Existing Profile"
-    );
-    if (action === "Create Profile") {
-      return this.createManagedProfile();
-    }
-    if (action === "Select Existing Profile") {
-      return this.selectExistingProfile();
-    }
-    return undefined;
-  }
-
-  private async setUp(): Promise<vscode.Uri | undefined> {
-    const choice = await vscode.window.showQuickPick(
-      [
-        {
-          label: "Create a local profile",
-          description: "Generate a complete starter config.toml"
-        },
-        {
-          label: "Select an existing profile",
-          description: "Use an existing Agent Speak TOML file"
-        }
-      ],
-      { placeHolder: "Choose how Agent Speak should be configured" }
-    );
-
-    if (choice?.label === "Create a local profile") {
-      return this.createManagedProfile();
-    }
-    if (choice?.label === "Select an existing profile") {
-      return this.selectExistingProfile();
-    }
-    return undefined;
-  }
-
-  private async createManagedProfile(): Promise<vscode.Uri> {
+  private async ensureProfile(): Promise<vscode.Uri> {
     await this.ensureRuntime();
     if (!(await this.fileExists(this.managedProfile))) {
       await vscode.workspace.fs.createDirectory(this.context.globalStorageUri);
-      await this.runCli([
-        "init",
-        "--output",
-        this.managedProfile.fsPath
-      ]);
+      try {
+        await this.runCli(["init", "--output", this.managedProfile.fsPath]);
+        this.output.appendLine(
+          `Created managed profile: ${this.managedProfile.fsPath}`
+        );
+      } catch (error) {
+        // Multiple local extension hosts share global storage and can activate
+        // concurrently. The losing initializer can safely use the completed
+        // file created by the other window.
+        if (!(await this.fileExists(this.managedProfile))) {
+          throw error;
+        }
+      }
     }
-
-    await this.selectProfile(this.managedProfile);
-    void vscode.window.showInformationMessage(
-      "Agent Speak is configured with a local profile."
-    );
     return this.managedProfile;
-  }
-
-  private async selectExistingProfile(): Promise<vscode.Uri | undefined> {
-    const selected = await vscode.window.showOpenDialog({
-      canSelectFiles: true,
-      canSelectFolders: false,
-      canSelectMany: false,
-      defaultUri: vscode.Uri.file(path.dirname(this.activeProfile().fsPath)),
-      filters: { TOML: ["toml"] },
-      openLabel: "Use Agent Speak Profile",
-      title: "Select an Agent Speak profile"
-    });
-    const profile = selected?.[0];
-    if (profile === undefined || profile.scheme !== "file") {
-      return undefined;
-    }
-    await this.selectProfile(profile);
-    return profile;
-  }
-
-  private async selectProfile(profile: vscode.Uri): Promise<void> {
-    if (!(await this.fileExists(profile))) {
-      throw new Error(`Agent Speak profile does not exist: ${profile.fsPath}`);
-    }
-    await this.context.globalState.update(
-      PROFILE_URI_STATE_KEY,
-      profile.toString()
-    );
-    this.definitionChanged.fire();
-    this.output.appendLine(`Selected profile: ${profile.fsPath}`);
   }
 
   private async openProfile(): Promise<void> {
     const profile = await this.ensureProfile();
-    if (profile === undefined) {
-      return;
-    }
     const document = await vscode.workspace.openTextDocument(profile);
     await vscode.window.showTextDocument(document);
-  }
-
-  private async validateProfile(): Promise<void> {
-    const profile = await this.ensureProfile();
-    if (profile === undefined) {
-      return;
-    }
-    await this.runAndShow("Profile validation", [
-      "validate",
-      "--config",
-      profile.fsPath
-    ]);
-    this.definitionChanged.fire();
   }
 
   private async showHostDiagnostics(): Promise<Record<string, unknown>> {
@@ -270,7 +172,7 @@ class AgentSpeakExtension {
       runtimeTarget: resolveTarget(),
       extensionPath: this.context.extensionUri.fsPath,
       globalStoragePath: this.context.globalStorageUri.fsPath,
-      profilePath: this.activeProfile().fsPath,
+      profilePath: this.managedProfile.fsPath,
       executablePath: this.executable.fsPath,
       providerDirectoryPath: this.providerDirectory.fsPath,
       mcpWorkingDirectory: this.context.globalStorageUri.fsPath
@@ -299,14 +201,125 @@ class AgentSpeakExtension {
     return diagnostics;
   }
 
+  private async openSettings(): Promise<void> {
+    if (this.settingsPanel !== undefined) {
+      this.settingsPanel.reveal(vscode.ViewColumn.Active);
+      await this.postSettingsState(this.settingsPanel);
+      return;
+    }
+
+    const panel = vscode.window.createWebviewPanel(
+      "agentSpeak.settings",
+      "Agent Speak Settings",
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+        localResourceRoots: [],
+        retainContextWhenHidden: true
+      }
+    );
+    this.settingsPanel = panel;
+    panel.webview.html = settingsViewHtml();
+
+    panel.onDidDispose(
+      () => {
+        if (this.settingsPanel === panel) {
+          this.settingsPanel = undefined;
+        }
+      },
+      undefined,
+      this.context.subscriptions
+    );
+    panel.webview.onDidReceiveMessage(
+      (message: SettingsViewMessage) =>
+        this.handleSettingsMessage(panel, message),
+      undefined,
+      this.context.subscriptions
+    );
+  }
+
+  private async handleSettingsMessage(
+    panel: vscode.WebviewPanel,
+    message: SettingsViewMessage
+  ): Promise<void> {
+    try {
+      switch (message.type) {
+        case "ready":
+          await this.postSettingsState(panel);
+          break;
+        case "openProfile":
+          await this.openProfile();
+          break;
+        case "openVoices":
+          await this.runAndShow("Available voices", ["voices"]);
+          break;
+        case "openDevices":
+          await this.runAndShow("Audio devices", ["devices"]);
+          break;
+        case "openProviderFolder":
+          await this.openProviderFolder();
+          break;
+        case "openDiagnostics":
+          await this.showHostDiagnostics();
+          break;
+      }
+    } catch (error) {
+      await panel.webview.postMessage({
+        type: "error",
+        message: this.settingsErrorMessage(error)
+      });
+    }
+  }
+
+  private async postSettingsState(panel: vscode.WebviewPanel): Promise<void> {
+    const profile = await this.ensureProfile();
+    await panel.webview.postMessage({
+      type: "state",
+      state: {
+        profilePath: profile.fsPath,
+        remoteName: vscode.env.remoteName ?? null,
+        runtimeTarget: resolveTarget()
+      }
+    });
+  }
+
+  private async validateSavedProfile(
+    document: vscode.TextDocument
+  ): Promise<void> {
+    if (document.uri.toString() !== this.managedProfile.toString()) {
+      return;
+    }
+
+    try {
+      await this.ensureRuntime();
+      await this.runCli(
+        buildConfiguredArguments(["validate"], this.managedProfile.fsPath)
+      );
+      this.definitionChanged.fire();
+      this.output.appendLine(`Validated profile: ${this.managedProfile.fsPath}`);
+      void vscode.window.setStatusBarMessage(
+        "Agent Speak: config.toml is valid",
+        3_000
+      );
+    } catch (error) {
+      this.reportError("Profile validation", error);
+    }
+  }
+
+  private settingsErrorMessage(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof CommandError && error.stderr.trim()) {
+      return `${message}: ${error.stderr.trim().slice(0, 2_000)}`;
+    }
+    return message;
+  }
+
   private async openProviderFolder(): Promise<void> {
     await vscode.workspace.fs.createDirectory(this.providerDirectory);
-    const opened = await vscode.env.openExternal(this.providerDirectory);
-    if (!opened) {
-      void vscode.window.showErrorMessage(
-        `Could not open ${this.providerDirectory.fsPath}`
-      );
-    }
+    await vscode.commands.executeCommand(
+      "revealFileInOS",
+      this.providerDirectory
+    );
   }
 
   private async runAndShow(

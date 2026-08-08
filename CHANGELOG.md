@@ -4,7 +4,7 @@
 
 - Scaffold the local/UI VS Code extension.
 - Register the bundled Agent Speak stdio MCP server.
-- Add local profile setup, validation, voice and device inventory, provider
+- Add automatic local profile setup, voice and device inventory, provider
   directory access, and diagnostics.
 - Add controlled provider discovery paths and native runtime staging checks.
 - Exercise installed platform-specific VSIX packages on macOS, Windows, and
@@ -13,5 +13,12 @@
   Linux x64 package.
 - Support Remote SSH windows while keeping the runtime, profile, providers,
   MCP child, and audio on the local VS Code desktop host.
-- Add local-host diagnostics and keep profile selection on the local filesystem
-  when a remote workspace is open.
+- Add local-host diagnostics and keep the managed profile on the local
+  filesystem when a remote workspace is open.
+- Automatically create the isolated managed profile on first activation and
+  pass it explicitly to every configuration-aware child process.
+- Add a gear-menu Settings panel, an **Open config.toml** route, and automatic
+  profile validation when the TOML document is saved in VS Code.
+- Document the design requirements for a structured, human-friendly settings
+  interface without competing configuration authorities.
+- Reveal the desktop-host provider directory correctly from Remote SSH windows.
