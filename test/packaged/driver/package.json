@@ -1,0 +1,11 @@
+{
+  "name": "agent-speak-packaged-test-driver",
+  "displayName": "Agent Speak Packaged Test Driver",
+  "version": "0.0.1",
+  "publisher": "4piu-test",
+  "private": true,
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "main": "./extension.js"
+}

@@ -82,6 +82,7 @@
     "build": "npm run typecheck && node esbuild.mjs",
     "check": "npm run build && npm test",
     "accept:local": "npm run check && npm run verify:runtime && node scripts/run-extension-tests.mjs",
+    "accept:package": "node scripts/run-packaged-tests.mjs",
     "package:vsix": "npm run check && npm run verify:runtime && node scripts/package-vsix.mjs",
     "stage:runtime": "node scripts/stage-runtime.mjs",
     "test": "tsx --test test/**/*.test.ts",

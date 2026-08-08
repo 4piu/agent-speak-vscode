@@ -1,0 +1,153 @@
+import { spawnSync } from "node:child_process";
+import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { runTests } from "@vscode/test-electron";
+
+const repositoryRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  ".."
+);
+
+function argument(name) {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? undefined : process.argv[index + 1];
+}
+
+function requiredAbsoluteArgument(name) {
+  const value = argument(name);
+  if (!value) {
+    throw new Error(`provide ${name} /absolute/path/to/file`);
+  }
+  if (!path.isAbsolute(value)) {
+    throw new Error(`${name} must be an absolute path`);
+  }
+  return value;
+}
+
+function run(executable, arguments_, options = {}) {
+  const result = spawnSync(executable, arguments_, {
+    cwd: options.cwd ?? repositoryRoot,
+    encoding: "utf8",
+    env: process.env,
+    shell: false,
+    timeout: options.timeoutMilliseconds ?? 30_000,
+    windowsHide: true
+  });
+  if (result.stdout) {
+    process.stdout.write(result.stdout);
+  }
+  if (result.stderr) {
+    process.stderr.write(result.stderr);
+  }
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(
+      `${path.basename(executable)} exited with ${String(result.status)}`
+    );
+  }
+}
+
+function defaultVscodeExecutable() {
+  if (process.platform === "darwin") {
+    return "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
+  }
+  return undefined;
+}
+
+function defaultVscodeCli() {
+  if (process.platform === "darwin") {
+    return "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+  }
+  return undefined;
+}
+
+const vsix = requiredAbsoluteArgument("--vsix");
+await access(vsix);
+
+const vscodeExecutablePath =
+  process.env.VSCODE_EXECUTABLE_PATH ?? defaultVscodeExecutable();
+const vscodeCliPath = process.env.VSCODE_CLI_PATH ?? defaultVscodeCli();
+if (!vscodeExecutablePath || !vscodeCliPath) {
+  throw new Error(
+    "set VSCODE_EXECUTABLE_PATH and VSCODE_CLI_PATH for packaged acceptance"
+  );
+}
+await access(vscodeExecutablePath);
+await access(vscodeCliPath);
+
+// VS Code creates a Unix-domain IPC socket below --user-data-dir. macOS limits
+// that socket path to 103 characters, while os.tmpdir() is a long per-user path.
+const temporaryDirectory = process.platform === "darwin" ? "/tmp" : tmpdir();
+const testRoot = await mkdtemp(path.join(temporaryDirectory, "asv-pkg-"));
+const userDataDirectory = path.join(testRoot, "user-data");
+const extensionsDirectory = path.join(testRoot, "extensions");
+await mkdir(userDataDirectory, { recursive: true });
+await mkdir(extensionsDirectory, { recursive: true });
+
+let succeeded = false;
+try {
+  run(vscodeCliPath, [
+    "--user-data-dir",
+    userDataDirectory,
+    "--extensions-dir",
+    extensionsDirectory,
+    "--install-extension",
+    vsix,
+    "--force"
+  ], { timeoutMilliseconds: 60_000 });
+
+  process.env.AGENT_SPEAK_PACKAGED_EXTENSIONS_DIR = extensionsDirectory;
+  process.env.AGENT_SPEAK_PACKAGED_USER_DATA_DIR = userDataDirectory;
+
+  // These variables can leak from a VS Code integrated terminal and cause the
+  // isolated Electron process to launch as a Node child instead of VS Code.
+  for (const name of Object.keys(process.env)) {
+    if (
+      name === "ELECTRON_RUN_AS_NODE" ||
+      (name.startsWith("VSCODE_") &&
+        name !== "VSCODE_EXECUTABLE_PATH" &&
+        name !== "VSCODE_CLI_PATH")
+    ) {
+      delete process.env[name];
+    }
+  }
+
+  await runTests({
+    extensionDevelopmentPath: path.join(
+      repositoryRoot,
+      "test",
+      "packaged",
+      "driver"
+    ),
+    extensionTestsPath: path.join(
+      repositoryRoot,
+      "test",
+      "packaged",
+      "index.js"
+    ),
+    launchArgs: [
+      repositoryRoot,
+      "--user-data-dir",
+      userDataDirectory,
+      "--extensions-dir",
+      extensionsDirectory,
+      "--disable-workspace-trust",
+      "--skip-release-notes",
+      "--skip-welcome"
+    ],
+    vscodeExecutablePath
+  });
+
+  succeeded = true;
+  process.stdout.write("Packaged extension-host acceptance passed.\n");
+} finally {
+  if (succeeded && process.env.KEEP_PACKAGED_TEST_DATA !== "1") {
+    await rm(testRoot, { force: true, recursive: true });
+  } else {
+    process.stderr.write(`Packaged test data retained at ${testRoot}\n`);
+  }
+}

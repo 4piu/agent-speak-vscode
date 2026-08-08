@@ -1,0 +1,105 @@
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const { constants: fsConstants } = require("node:fs");
+const { access, readFile, stat } = require("node:fs/promises");
+const { spawnSync } = require("node:child_process");
+const path = require("node:path");
+const vscode = require("vscode");
+
+const extensionIdentifier = "4piu.agent-speak";
+const expectedCommands = [
+  "agentSpeak.openProfile",
+  "agentSpeak.openProviderFolder",
+  "agentSpeak.selectProfile",
+  "agentSpeak.setup",
+  "agentSpeak.showDevices",
+  "agentSpeak.showLogs",
+  "agentSpeak.showVoices",
+  "agentSpeak.validateProfile"
+];
+
+async function sha256(filename) {
+  return createHash("sha256").update(await readFile(filename)).digest("hex");
+}
+
+async function run() {
+  const extensionsDirectory =
+    process.env.AGENT_SPEAK_PACKAGED_EXTENSIONS_DIR;
+  const userDataDirectory = process.env.AGENT_SPEAK_PACKAGED_USER_DATA_DIR;
+  assert.ok(extensionsDirectory, "packaged extensions directory was not provided");
+  assert.ok(userDataDirectory, "packaged user-data directory was not provided");
+
+  const extension = vscode.extensions.getExtension(extensionIdentifier);
+  assert.ok(extension, `${extensionIdentifier} was not installed`);
+  assert.equal(
+    path.dirname(extension.extensionPath),
+    extensionsDirectory,
+    "the test must activate the installed VSIX, not a development copy"
+  );
+
+  await extension.activate();
+  assert.equal(extension.isActive, true);
+  assert.equal(extension.extensionKind, vscode.ExtensionKind.UI);
+  assert.deepEqual(
+    extension.packageJSON.contributes?.mcpServerDefinitionProviders,
+    [{ id: extensionIdentifier, label: "Agent Speak" }]
+  );
+
+  const registeredCommands = new Set(await vscode.commands.getCommands(true));
+  for (const command of expectedCommands) {
+    assert.ok(registeredCommands.has(command), `${command} was not registered`);
+  }
+
+  const runtimeManifestPath = path.join(
+    extension.extensionPath,
+    "runtime",
+    "manifest.json"
+  );
+  const runtimeManifest = JSON.parse(await readFile(runtimeManifestPath, "utf8"));
+  assert.equal(runtimeManifest.schema_version, 1);
+  assert.equal(runtimeManifest.target, `darwin-${process.arch}`);
+  assert.equal(runtimeManifest.providers.length, 0);
+
+  const runtimeExecutable = path.join(
+    extension.extensionPath,
+    "runtime",
+    "bin",
+    runtimeManifest.agent_speak.filename
+  );
+  const runtimeStat = await stat(runtimeExecutable);
+  assert.equal(runtimeStat.isFile(), true);
+  await access(runtimeExecutable, fsConstants.X_OK);
+  assert.equal(
+    await sha256(runtimeExecutable),
+    runtimeManifest.agent_speak.sha256
+  );
+
+  const version = spawnSync(runtimeExecutable, ["--version"], {
+    encoding: "utf8",
+    shell: false,
+    timeout: 10_000
+  });
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), runtimeManifest.agent_speak.reported_version);
+
+  const globalStorage = path.join(
+    userDataDirectory,
+    "User",
+    "globalStorage",
+    extensionIdentifier
+  );
+  const providerDirectory = path.join(globalStorage, "providers", "bin");
+  assert.equal((await stat(globalStorage)).isDirectory(), true);
+  assert.equal((await stat(providerDirectory)).isDirectory(), true);
+
+  await assert.rejects(
+    access(path.join(globalStorage, "config.toml")),
+    /ENOENT/,
+    "activation must not create a profile before explicit setup"
+  );
+
+  await vscode.commands.executeCommand("agentSpeak.showVoices");
+  await vscode.commands.executeCommand("agentSpeak.showDevices");
+}
+
+module.exports = { run };

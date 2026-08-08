@@ -28,3 +28,43 @@ jobs:
       - run: npm ci
 
       - run: npm run check
+
+  packaged-macos:
+    name: Packaged macOS ARM64
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Download pinned Agent Speak runtime
+        run: |
+          version="$(node -p "require('./runtime/expected.json').agent_speak_version")"
+          target="aarch64-apple-darwin"
+          archive="agent-speak-v$version-$target.tar.gz"
+          release="https://github.com/4piu/agent-speak/releases/download/v$version"
+          curl -fL --retry 3 --show-error -o "$RUNNER_TEMP/$archive" \
+            "$release/$archive"
+          curl -fL --retry 3 --show-error -o "$RUNNER_TEMP/$archive.sha256" \
+            "$release/$archive.sha256"
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c "$archive.sha256")
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$archive"
+          echo "AGENT_SPEAK_BINARY=$RUNNER_TEMP/${archive%.tar.gz}/agent-speak" \
+            >> "$GITHUB_ENV"
+
+      - run: npm run stage:runtime
+
+      - run: npm run package:vsix -- --target darwin-arm64
+
+      - name: Exercise installed VSIX in an extension host
+        run: |
+          extension_version="$(node -p "require('./package.json').version")"
+          npm run accept:package -- \
+            --vsix "$GITHUB_WORKSPACE/agent-speak-darwin-arm64-$extension_version.vsix"
