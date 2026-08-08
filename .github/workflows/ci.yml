@@ -4,18 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+    name: Linux check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v5
@@ -31,6 +33,7 @@ jobs:
 
   packaged:
     name: Packaged ${{ matrix.name }}
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -155,3 +158,4 @@ jobs:
           name: agent-speak-${{ matrix.vsix_target }}
           path: agent-speak-${{ matrix.vsix_target }}-*.vsix
           if-no-files-found: error
+          retention-days: 3

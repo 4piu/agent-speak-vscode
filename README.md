@@ -74,6 +74,13 @@ The extracted provider release must contain `LICENSE`, `THIRD_PARTY.md`, and
 Additional `utterpipe-*` executables can be placed in the directory opened by
 **Agent Speak: Open Provider Folder**.
 
+## Continuous integration
+
+Pushes and pull requests run the Linux build and unit tests. To exercise all
+four packaged targets, open the **CI** workflow in GitHub Actions and choose
+**Run workflow**. Run that full matrix deliberately before a release or after
+a platform-sensitive change; packaged artifacts are retained for three days.
+
 ## Current package targets
 
 - macOS ARM64 and x64
