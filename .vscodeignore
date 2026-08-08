@@ -1,0 +1,13 @@
+.github/**
+.vscode/**
+.vscode-test/**
+notes/**
+scripts/**
+src/**
+test/**
+node_modules/**
+.gitignore
+esbuild.mjs
+tsconfig.json
+runtime/bin/.gitkeep
+*.vsix

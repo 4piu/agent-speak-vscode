@@ -1,0 +1,72 @@
+# Agent Speak for VS Code
+
+Agent Speak gives VS Code agents local, policy-controlled speech and audio
+tools. The extension launches the existing Agent Speak MCP server; speech,
+playback policy, and optional TTS providers remain implemented by their native
+executables.
+
+This repository is in early development. The first milestone supports local
+VS Code Desktop installations only.
+
+## Architecture
+
+```text
+VS Code -> extension MCP definition -> agent-speak serve -> audio output
+                                                    `-> utterpipe-* provider
+```
+
+The extension runs on VS Code's local UI extension host. It does not add an
+entry to `mcp.json`, and it does not implement a second copy of the Agent Speak
+tools or configuration.
+
+## Local development
+
+Requirements:
+
+- VS Code 1.101 or newer
+- Node.js and npm
+- an Agent Speak 0.1.0 executable for the current platform
+
+Install the development dependencies and stage the native runtime:
+
+```sh
+npm install
+npm run stage:runtime -- --agent-speak /absolute/path/to/agent-speak
+```
+
+Then build, test, and create a local VSIX:
+
+```sh
+npm run check
+npm run package:vsix -- --target darwin-arm64
+```
+
+Install the resulting VSIX with **Extensions: Install from VSIX...** in VS
+Code. Use **Agent Speak: Set Up** to create a local profile or select an
+existing one.
+
+On Linux, runtime staging also requires the self-contained eSpeak provider:
+
+```sh
+npm run stage:runtime -- \
+  --agent-speak /absolute/path/to/agent-speak \
+  --espeak-provider /absolute/path/to/utterpipe-espeak-ng
+```
+
+Additional `utterpipe-*` executables can be placed in the directory opened by
+**Agent Speak: Open Provider Folder**.
+
+## Current package targets
+
+- macOS ARM64 and x64
+- Windows x64
+- Linux x64, including `utterpipe-espeak-ng` as a separate companion executable
+
+Public Marketplace publication is deferred until the native signing,
+notarization, provenance, and third-party notice requirements are complete.
+
+## License
+
+Apache-2.0. The Linux package also includes separately licensed eSpeak NG
+components; its distribution notices will be included before that package is
+published.
