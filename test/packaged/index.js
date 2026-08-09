@@ -8,6 +8,7 @@ const vscode = require("vscode");
 
 const extensionIdentifier = "4piu.agent-speak";
 const expectedCommands = [
+  "agentSpeak.emergencyStop",
   "agentSpeak.openProfile",
   "agentSpeak.openProviderFolder",
   "agentSpeak.openSettings",
@@ -192,6 +193,7 @@ async function run() {
   assert.equal(diagnostics.executablePath, runtimeExecutable);
   assert.equal(diagnostics.providerDirectoryPath, providerDirectory);
   assert.equal(diagnostics.mcpWorkingDirectory, globalStorage);
+  assert.match(diagnostics.controlDescriptorPath, /control-.*\.json$/);
 
   const managedProfile = path.join(globalStorage, "config.toml");
   await access(managedProfile, fsConstants.F_OK);

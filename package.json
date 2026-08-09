@@ -73,6 +73,10 @@
       {
         "command": "agentSpeak.showLogs",
         "title": "Agent Speak: Show Logs"
+      },
+      {
+        "command": "agentSpeak.emergencyStop",
+        "title": "Agent Speak: Emergency Stop"
       }
     ],
     "menus": {

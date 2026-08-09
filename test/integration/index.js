@@ -3,6 +3,7 @@ const vscode = require("vscode");
 
 const extensionIdentifier = "4piu.agent-speak";
 const expectedCommands = [
+  "agentSpeak.emergencyStop",
   "agentSpeak.openProfile",
   "agentSpeak.openProviderFolder",
   "agentSpeak.openSettings",
@@ -71,6 +72,7 @@ async function run() {
   assert.equal(diagnostics.extensionHostPolicy, "local UI");
   assert.equal(diagnostics.remoteName, vscode.env.remoteName ?? null);
   assert.equal(diagnostics.runtimeTarget, `${process.platform}-${process.arch}`);
+  assert.match(diagnostics.controlDescriptorPath, /control-.*\.json$/);
 
   await vscode.commands.executeCommand("agentSpeak.showVoices");
   await vscode.commands.executeCommand("agentSpeak.showDevices");

@@ -30,3 +30,5 @@
   replacement, and stale/concurrent edit protection.
 - Add dynamic speech/audio-file cue cards with add, remove, reorder, local file
   selection, cross-field validation, and whole-block TOML replacement.
+- Add a privacy-preserving playback activity view with targeted cancellation
+  and emergency stop for the current extension-owned MCP server session.

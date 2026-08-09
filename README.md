@@ -70,6 +70,14 @@ Concurrent or stale edits are rejected without replacing the last valid
 profile. Advanced provider, output, and history data is preserved. Editing the
 cue list may rewrite the complete `[[audio_cues]]` block.
 
+The same Settings tab shows recent playback activity for the current
+extension-owned MCP server session. It displays only shortened playback IDs and
+lifecycle states—never spoken text or local file paths. Use **Cancel** for one
+active or queued item, or **Emergency Stop** to discard all queued items and
+stop the active item. Emergency stop is also available from the Command Palette
+as **Agent Speak: Emergency Stop**. Controls become available after VS Code has
+started the MCP server and reset when that server process restarts.
+
 Use **Open config.toml** as the advanced and recovery route for settings not yet
 represented by the form. The extension validates the managed profile whenever
 that document is saved in VS Code.
@@ -77,6 +85,9 @@ that document is saved in VS Code.
 The extension passes the managed profile's absolute path to every
 configuration-aware Agent Speak child, including the MCP server. The standalone
 voice and device inventory commands do not load a profile in Agent Speak 0.1.0.
+The extension also gives that MCP child a private, extension-owned loopback
+control descriptor for the human playback panel. The bearer token stays in the
+local extension host and is never sent to the settings webview.
 
 On Linux, runtime staging also requires the self-contained eSpeak provider:
 

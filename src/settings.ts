@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
 
 import type { CoreProfileSettings, ProfileSummary } from "./profile";
+import type { PlaybackControlViewState } from "./control";
 
 export interface SettingsViewState {
   readonly profilePath: string;
+  readonly playback: PlaybackControlViewState;
   readonly remoteName: string | null;
   readonly revision: string;
   readonly runtimeTarget: string;
@@ -18,12 +20,15 @@ export type SettingsViewMessage =
       readonly type: "apply";
     }
   | { readonly requestId: string; readonly type: "chooseAudioFile" }
+  | { readonly playbackId: string; readonly type: "cancelPlayback" }
+  | { readonly type: "emergencyStop" }
   | { readonly type: "openDevices" }
   | { readonly type: "openDiagnostics" }
   | { readonly type: "openProfile" }
   | { readonly type: "openProviderFolder" }
   | { readonly type: "openVoices" }
   | { readonly type: "ready" }
+  | { readonly type: "refreshPlayback" }
   | { readonly type: "reload" };
 
 export function settingsViewHtml(): string {
@@ -151,6 +156,31 @@ export function settingsViewHtml(): string {
       margin: 0;
       padding: 14px;
     }
+    .playback-list { display: grid; gap: 8px; margin-top: 12px; }
+    .playback-row {
+      align-items: center;
+      border: 1px solid var(--vscode-widget-border);
+      border-radius: 5px;
+      display: grid;
+      gap: 8px 12px;
+      grid-template-columns: minmax(0, 1fr) max-content max-content;
+      padding: 9px 10px;
+    }
+    .playback-identity { min-width: 0; }
+    .playback-identity code { display: block; }
+    .status-badge {
+      background: var(--vscode-badge-background);
+      border-radius: 999px;
+      color: var(--vscode-badge-foreground);
+      font-size: 12px;
+      line-height: 1;
+      padding: 4px 8px;
+      text-transform: capitalize;
+    }
+    .status-failed { color: var(--vscode-errorForeground); }
+    .status-interrupted { color: var(--vscode-editorWarning-foreground); }
+    #playback-message { min-height: 1.5em; margin: 10px 0 0; }
+    #playback-message.error { color: var(--vscode-errorForeground); }
     .path-row { display: flex; gap: 8px; }
     .path-row input { min-width: 0; }
     .path-row button { flex: none; }
@@ -196,6 +226,8 @@ export function settingsViewHtml(): string {
       .facts { grid-template-columns: 1fr; }
       .facts dd { margin: -4px 0 4px; }
       .gain-grid { grid-template-columns: 1fr; }
+      .playback-row { grid-template-columns: minmax(0, 1fr) max-content; }
+      .playback-row button { grid-column: 1 / -1; }
     }
   </style>
 </head>
@@ -219,6 +251,21 @@ export function settingsViewHtml(): string {
       <dt>Audio cues</dt><dd id="audio-cue-count">Loading…</dd>
       <dt>History</dt><dd id="history-enabled">Loading…</dd>
     </dl>
+  </section>
+
+  <section class="card" aria-labelledby="playback-activity-heading">
+    <h2 id="playback-activity-heading">Playback activity</h2>
+    <p class="muted">
+      Recent lifecycle states from this extension's current desktop-host MCP
+      server. Only playback IDs and states are shown; spoken text and file
+      paths stay private.
+    </p>
+    <div class="toolbar">
+      <button id="refresh-playback" type="button">Refresh</button>
+      <button class="danger" id="emergency-stop" type="button" disabled>Emergency Stop</button>
+    </div>
+    <p id="playback-message" class="muted" role="status" aria-live="polite">Waiting for the MCP server…</p>
+    <div id="playback-list" class="playback-list" role="list"></div>
   </section>
 
   <form id="settings-form">
@@ -471,6 +518,77 @@ export function settingsViewHtml(): string {
     function setStatus(message, isError) {
       status.textContent = message;
       status.className = isError ? "error" : "muted";
+    }
+
+    function setPlaybackMessage(message, isError) {
+      const element = byId("playback-message");
+      element.textContent = message;
+      element.className = isError ? "error" : "muted";
+    }
+
+    function populatePlayback(playback, notice) {
+      const list = byId("playback-list");
+      const emergencyButton = byId("emergency-stop");
+      list.replaceChildren();
+      const active = playback.items.some((item) => !item.terminal);
+      emergencyButton.disabled = !playback.available || !active;
+      setPlaybackMessage(
+        typeof notice === "string" && notice.length > 0
+          ? notice
+          : playback.message,
+        !playback.available
+      );
+
+      if (playback.items.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = playback.available
+          ? "No recent playback in this server session."
+          : "Playback controls will appear after the MCP server starts.";
+        list.append(empty);
+        return;
+      }
+
+      for (const item of playback.items) {
+        const row = document.createElement("div");
+        row.className = "playback-row";
+        row.setAttribute("role", "listitem");
+
+        const identity = document.createElement("div");
+        identity.className = "playback-identity";
+        const identifier = document.createElement("code");
+        identifier.textContent = item.playbackId.slice(0, 8);
+        identifier.title = item.playbackId;
+        identity.append(identifier);
+        if (item.errorCode === "playback_unavailable") {
+          const detail = document.createElement("span");
+          detail.className = "help status-failed";
+          detail.textContent = "Playback backend unavailable";
+          identity.append(detail);
+        }
+
+        const badge = document.createElement("span");
+        badge.className = "status-badge status-" + item.status;
+        badge.textContent = item.status;
+
+        row.append(identity, badge);
+        if (!item.terminal) {
+          const cancel = document.createElement("button");
+          cancel.type = "button";
+          cancel.textContent = "Cancel";
+          cancel.setAttribute("aria-label", "Cancel playback " + item.playbackId);
+          cancel.addEventListener("click", () => {
+            cancel.disabled = true;
+            setPlaybackMessage("Cancelling playback…", false);
+            vscode.postMessage({
+              type: "cancelPlayback",
+              playbackId: item.playbackId
+            });
+          });
+          row.append(cancel);
+        }
+        list.append(row);
+      }
     }
 
     function markDraftChanged(message) {
@@ -859,6 +977,7 @@ export function settingsViewHtml(): string {
       byId("default-target").textContent = state.summary.defaultTarget;
       byId("audio-cue-count").textContent = String(state.summary.audioCueCount);
       byId("history-enabled").textContent = state.summary.historyEnabled ? "Enabled" : "Disabled";
+      populatePlayback(state.playback);
 
       pendingAudioFiles.clear();
       audioCues = state.settings.audioCues.map((cue) => ({
@@ -979,6 +1098,15 @@ export function settingsViewHtml(): string {
     byId("open-devices").addEventListener("click", () => send("openDevices"));
     byId("open-provider-folder").addEventListener("click", () => send("openProviderFolder"));
     byId("open-diagnostics").addEventListener("click", () => send("openDiagnostics"));
+    byId("refresh-playback").addEventListener("click", () => {
+      setPlaybackMessage("Refreshing playback activity…", false);
+      send("refreshPlayback");
+    });
+    byId("emergency-stop").addEventListener("click", () => {
+      byId("emergency-stop").disabled = true;
+      setPlaybackMessage("Stopping active and queued playback…", false);
+      send("emergencyStop");
+    });
 
     window.addEventListener("keydown", (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -992,6 +1120,8 @@ export function settingsViewHtml(): string {
       if (data.type === "state") {
         populate(data.state);
         setStatus(typeof data.notice === "string" ? data.notice : "");
+      } else if (data.type === "playbackState") {
+        populatePlayback(data.playback, data.notice);
       } else if (data.type === "error") {
         if (revision === null) {
           setBusy(true);
@@ -1025,6 +1155,12 @@ export function settingsViewHtml(): string {
         }
       }
     });
+
+    window.setInterval(() => {
+      if (!document.hidden) {
+        send("refreshPlayback");
+      }
+    }, 1500);
 
     setBusy(true);
     vscode.postMessage({ type: "ready" });

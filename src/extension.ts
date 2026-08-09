@@ -1,9 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { access, chmod, readFile } from "node:fs/promises";
+import { access, chmod, readFile, unlink } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { CommandError, runCommand } from "./process";
+import {
+  PlaybackControlError,
+  type PlaybackControlViewState,
+  cancelPlayback,
+  emergencyStop,
+  readPlaybackSnapshot
+} from "./control";
 import {
   type SavedProfile,
   profileRevision,
@@ -36,6 +44,7 @@ class AgentSpeakExtension {
   private readonly managedProfile: vscode.Uri;
   private readonly providerDirectory: vscode.Uri;
   private profileDefinitionRevision = "initial";
+  private readonly controlDescriptor: vscode.Uri;
   private settingsPanel: vscode.WebviewPanel | undefined;
 
   public constructor(private readonly context: vscode.ExtensionContext) {
@@ -55,6 +64,10 @@ class AgentSpeakExtension {
       context.globalStorageUri,
       "providers",
       "bin"
+    );
+    this.controlDescriptor = vscode.Uri.joinPath(
+      context.globalStorageUri,
+      `control-${process.pid}-${randomUUID()}.json`
     );
   }
 
@@ -78,7 +91,8 @@ class AgentSpeakExtension {
         try {
           await this.ensureRuntime();
           const profile = await this.ensureProfile();
-          return this.createServerDefinition(profile);
+          await this.deleteControlDescriptor();
+          return this.createServerDefinition(profile, this.controlDescriptor);
         } catch (error) {
           this.reportError("MCP startup", error);
           return undefined;
@@ -89,6 +103,9 @@ class AgentSpeakExtension {
     this.context.subscriptions.push(
       this.output,
       this.definitionChanged,
+      new vscode.Disposable(() => {
+        void this.deleteControlDescriptor();
+      }),
       profileWatcher,
       profileWatcher.onDidChange(() => this.notifySettingsProfileChanged()),
       profileWatcher.onDidCreate(() => this.notifySettingsProfileChanged()),
@@ -110,6 +127,9 @@ class AgentSpeakExtension {
       this.registerCommand("agentSpeak.openProviderFolder", () =>
         this.openProviderFolder()
       ),
+      this.registerCommand("agentSpeak.emergencyStop", () =>
+        this.emergencyStopCommand()
+      ),
       vscode.workspace.onDidSaveTextDocument((document) =>
         this.validateSavedProfile(document)
       ),
@@ -120,7 +140,8 @@ class AgentSpeakExtension {
   }
 
   private createServerDefinition(
-    profile: vscode.Uri = this.managedProfile
+    profile: vscode.Uri = this.managedProfile,
+    controlDescriptor?: vscode.Uri
   ): vscode.McpStdioServerDefinition {
     const inherited = inheritedPathEnvironment();
     const controlledPath = buildControlledPath({
@@ -132,12 +153,22 @@ class AgentSpeakExtension {
     const definition = new vscode.McpStdioServerDefinition(
       "Agent Speak",
       this.executable.fsPath,
-      buildServeArguments(profile.fsPath),
+      buildServeArguments(profile.fsPath, controlDescriptor?.fsPath),
       { [inherited.key]: controlledPath },
       `${version}/profile-${this.profileDefinitionRevision}`
     );
     definition.cwd = this.context.globalStorageUri;
     return definition;
+  }
+
+  private async deleteControlDescriptor(): Promise<void> {
+    try {
+      await unlink(this.controlDescriptor.fsPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
   }
 
   private async ensureRuntime(): Promise<void> {
@@ -196,7 +227,8 @@ class AgentSpeakExtension {
       profilePath: this.managedProfile.fsPath,
       executablePath: this.executable.fsPath,
       providerDirectoryPath: this.providerDirectory.fsPath,
-      mcpWorkingDirectory: this.context.globalStorageUri.fsPath
+      mcpWorkingDirectory: this.context.globalStorageUri.fsPath,
+      controlDescriptorPath: this.controlDescriptor.fsPath
     };
 
     this.output.appendLine("\nHost diagnostics");
@@ -216,6 +248,9 @@ class AgentSpeakExtension {
     );
     this.output.appendLine(
       `MCP working directory: ${diagnostics.mcpWorkingDirectory}`
+    );
+    this.output.appendLine(
+      `Playback control descriptor: ${diagnostics.controlDescriptorPath}`
     );
     this.output.show(true);
 
@@ -280,6 +315,29 @@ class AgentSpeakExtension {
         case "chooseAudioFile":
           await this.chooseAudioFile(panel, message.requestId);
           break;
+        case "refreshPlayback":
+          await this.postPlaybackState(panel);
+          break;
+        case "cancelPlayback":
+          try {
+            await this.cancelPlaybackFromSettings(panel, message.playbackId);
+          } catch (error) {
+            await this.postPlaybackState(
+              panel,
+              this.playbackControlErrorMessage(error)
+            );
+          }
+          break;
+        case "emergencyStop":
+          try {
+            await this.emergencyStopFromSettings(panel);
+          } catch (error) {
+            await this.postPlaybackState(
+              panel,
+              this.playbackControlErrorMessage(error)
+            );
+          }
+          break;
         case "openProfile":
           await this.openProfile();
           break;
@@ -317,13 +375,101 @@ class AgentSpeakExtension {
       revision: document.revision,
       runtimeTarget: resolveTarget(),
       settings: document.settings,
-      summary: document.summary
+      summary: document.summary,
+      playback: await this.playbackViewState()
     };
     await panel.webview.postMessage({
       type: "state",
       state,
       notice
     });
+  }
+
+  private async postPlaybackState(
+    panel: vscode.WebviewPanel,
+    notice?: string
+  ): Promise<void> {
+    await panel.webview.postMessage({
+      type: "playbackState",
+      playback: await this.playbackViewState(),
+      notice
+    });
+  }
+
+  private async playbackViewState(): Promise<PlaybackControlViewState> {
+    try {
+      const snapshot = await readPlaybackSnapshot(this.controlDescriptor.fsPath);
+      return {
+        available: true,
+        items: snapshot.items.slice(0, 64),
+        message:
+          snapshot.items.length === 0
+            ? "No playback has been accepted by this server session."
+            : "",
+        sessionId: snapshot.sessionId
+      };
+    } catch (error) {
+      const message =
+        error instanceof PlaybackControlError && !error.retryable
+          ? error.message
+          : "Playback controls are waiting for the Agent Speak MCP server.";
+      return {
+        available: false,
+        items: [],
+        message,
+        sessionId: null
+      };
+    }
+  }
+
+  private async cancelPlaybackFromSettings(
+    panel: vscode.WebviewPanel,
+    playbackId: unknown
+  ): Promise<void> {
+    if (typeof playbackId !== "string") {
+      throw new Error("Playback ID is invalid.");
+    }
+    const result = await cancelPlayback(
+      this.controlDescriptor.fsPath,
+      playbackId
+    );
+    await this.postPlaybackState(
+      panel,
+      result.cancelled
+        ? "Playback cancelled."
+        : `Playback was already ${result.status}.`
+    );
+  }
+
+  private async emergencyStopFromSettings(
+    panel: vscode.WebviewPanel
+  ): Promise<void> {
+    const interrupted = await emergencyStop(this.controlDescriptor.fsPath);
+    await this.postPlaybackState(
+      panel,
+      interrupted === 0
+        ? "No active or queued playback needed stopping."
+        : `Stopped ${interrupted} active or queued playback ${interrupted === 1 ? "item" : "items"}.`
+    );
+  }
+
+  private async emergencyStopCommand(): Promise<number> {
+    const interrupted = await emergencyStop(this.controlDescriptor.fsPath);
+    const message =
+      interrupted === 0
+        ? "No active or queued playback needed stopping."
+        : `Stopped ${interrupted} active or queued playback ${interrupted === 1 ? "item" : "items"}.`;
+    void vscode.window.showInformationMessage(`Agent Speak: ${message}`);
+    if (this.settingsPanel !== undefined) {
+      await this.postPlaybackState(this.settingsPanel, message);
+    }
+    return interrupted;
+  }
+
+  private playbackControlErrorMessage(error: unknown): string {
+    return error instanceof PlaybackControlError
+      ? error.message
+      : "The playback control request could not be completed.";
   }
 
   private notifySettingsProfileChanged(): void {

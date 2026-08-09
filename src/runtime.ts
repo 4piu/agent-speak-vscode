@@ -36,8 +36,18 @@ export function executableName(
   return platform === "win32" ? `${basename}.exe` : basename;
 }
 
-export function buildServeArguments(profilePath: string): string[] {
-  return buildConfiguredArguments(["serve"], profilePath);
+export function buildServeArguments(
+  profilePath: string,
+  controlDescriptorPath?: string
+): string[] {
+  const arguments_ = buildConfiguredArguments(["serve"], profilePath);
+  if (controlDescriptorPath === undefined) {
+    return arguments_;
+  }
+  if (!path.isAbsolute(controlDescriptorPath)) {
+    throw new Error("the Agent Speak control descriptor path must be absolute");
+  }
+  return [...arguments_, "--control-file", controlDescriptorPath];
 }
 
 export function buildConfiguredArguments(

@@ -1,7 +1,7 @@
 # Settings UI design investigation
 
-Status: stable-core and audio-cue editor implemented; dynamic runtime controls
-remain deferred
+Status: stable-core, audio-cue, and local playback-control views implemented;
+voice, output, provider, history, and preview controls remain deferred
 
 Opened: 2026-08-08
 
@@ -134,9 +134,12 @@ document and never performs full serialization from the form model.
 4. **Deferred:** runtime-backed system voice and output-target editors plus
    user-confirmed audible preview.
 5. **Deferred:** provider-schema controls and catalog/resource management.
-6. **Core status complete; extension deferred:** consume
-   `get_playback_status` after the bundled runtime is updated, then add
-   cancellation, mute, and emergency-stop controls as Agent Speak exposes them.
+6. **Complete except mute:** show sanitized status for the current
+   extension-owned server session and provide targeted cancellation plus
+   emergency stop through Agent Speak's opt-in authenticated loopback channel.
+   The descriptor and bearer token remain in the local extension host and are
+   never posted to the webview. Global mute remains deferred because it needs
+   persistent rejection semantics for future playback, not just queue clearing.
 
 Each slice must continue to offer **Open config.toml** and must fail without
 replacing the active profile when complete validation does not pass.

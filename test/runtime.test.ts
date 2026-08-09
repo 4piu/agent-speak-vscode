@@ -40,6 +40,23 @@ describe("MCP launch construction", () => {
     assert.throws(() => buildServeArguments("config.toml"), /must be absolute/);
   });
 
+  it("adds an absolute extension-owned playback control descriptor", () => {
+    assert.deepEqual(
+      buildServeArguments("/profiles/config.toml", "/storage/control.json"),
+      [
+        "serve",
+        "--config",
+        "/profiles/config.toml",
+        "--control-file",
+        "/storage/control.json"
+      ]
+    );
+    assert.throws(
+      () => buildServeArguments("/profiles/config.toml", "control.json"),
+      /control descriptor path must be absolute/
+    );
+  });
+
   it("passes an explicit profile to every config-aware command", () => {
     assert.deepEqual(
       buildConfiguredArguments(["validate"], "/profiles/config.toml"),

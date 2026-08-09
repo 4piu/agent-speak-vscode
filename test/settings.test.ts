@@ -39,6 +39,12 @@ describe("Settings webview", () => {
     assert.match(html, /button\.danger/);
     assert.match(html, /type: "chooseAudioFile"/);
     assert.match(html, /audioFileSelected/);
+    assert.match(html, />Playback activity</);
+    assert.match(html, /id="emergency-stop"/);
+    assert.match(html, /type: "cancelPlayback"/);
+    assert.match(html, /send\("refreshPlayback"\)/);
+    assert.match(html, /data\.type === "playbackState"/);
+    assert.match(html, /spoken text and file\s+paths stay private/);
   });
 
   it("keeps profile data out of markup sinks and sends revisioned updates", () => {
