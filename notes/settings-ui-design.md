@@ -1,6 +1,7 @@
 # Settings UI design investigation
 
-Status: stable-core and audio-cue prototype in progress
+Status: stable-core and audio-cue editor implemented; dynamic runtime controls
+remain deferred
 
 Opened: 2026-08-08
 
@@ -78,7 +79,7 @@ Dynamic selectors should come from Agent Speak's voice, device, and provider
 inspection commands rather than duplicated extension constants. They are
 outside the stable-core prototype.
 
-For the prototype, the extension parses the complete source with the pinned
+The implemented editor parses the complete source with the pinned
 `@decimalturn/toml-patch` library, exposes only an allowlisted projection to the
 webview, mutates only form-owned fields, and preserves unknown/provider tables
 and surrounding formatting. A SHA-256 revision and cross-process lock prevent
@@ -123,15 +124,19 @@ document and never performs full serialization from the form model.
 5. Should history use a managed default path, a desktop-host file picker, or
    both, and how should its spoken-text privacy warning be presented?
 
-## Proposed delivery slices
+## Delivery slices
 
-1. **Prototype:** read-only overview of schema/backend/output/cue/history state.
-2. **Prototype:** editable stable core scalars: permissions, playback limits,
+1. **Complete:** read-only overview of schema/backend/output/cue/history state.
+2. **Complete:** editable stable core scalars: permissions, playback limits,
    TTS enabled/character limit, and logging level.
-3. Runtime-backed system voice and output-target editors.
-4. **Prototype:** structured audio-cue management with local file selection;
+3. **Complete:** structured audio-cue management with local file selection;
    applying a cue edit may rewrite the complete `audio_cues` block.
-5. Provider-schema controls and catalog/resource management.
+4. **Deferred:** runtime-backed system voice and output-target editors plus
+   user-confirmed audible preview.
+5. **Deferred:** provider-schema controls and catalog/resource management.
+6. **Core status complete; extension deferred:** consume
+   `get_playback_status` after the bundled runtime is updated, then add
+   cancellation, mute, and emergency-stop controls as Agent Speak exposes them.
 
 Each slice must continue to offer **Open config.toml** and must fail without
 replacing the active profile when complete validation does not pass.
