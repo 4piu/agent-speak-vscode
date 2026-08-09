@@ -2,12 +2,14 @@ import { randomBytes } from "node:crypto";
 
 import type { CoreProfileSettings, ProfileSummary } from "./profile";
 import type { PlaybackControlViewState } from "./control";
+import type { RuntimeInventoryViewState } from "./inventory";
 
 export interface SettingsViewState {
   readonly profilePath: string;
   readonly playback: PlaybackControlViewState;
   readonly remoteName: string | null;
   readonly revision: string;
+  readonly runtimeInventory: RuntimeInventoryViewState;
   readonly runtimeTarget: string;
   readonly settings: CoreProfileSettings;
   readonly summary: ProfileSummary;
@@ -28,6 +30,7 @@ export type SettingsViewMessage =
   | { readonly type: "openProviderFolder" }
   | { readonly type: "openVoices" }
   | { readonly type: "ready" }
+  | { readonly expectedRevision: string; readonly type: "refreshInventory" }
   | { readonly type: "refreshPlayback" }
   | { readonly type: "reload" };
 
@@ -235,7 +238,7 @@ export function settingsViewHtml(): string {
   <h1>Agent Speak Settings</h1>
   <p class="muted intro">
     Configure the profile managed by this VS Code installation. Provider,
-    output, and history details remain in <code>config.toml</code>.
+    advanced output, and history details remain in <code>config.toml</code>.
   </p>
 
   <section class="card" aria-labelledby="profile-heading">
@@ -293,6 +296,23 @@ export function settingsViewHtml(): string {
       </p>
       <p id="speech-availability" class="notice" hidden></p>
       <p id="provider-warning" class="notice warning" hidden></p>
+    </section>
+
+    <section class="card" aria-labelledby="outputs-heading">
+      <h2 id="outputs-heading">Output</h2>
+      <div class="field">
+        <label for="default-output-target">Default output</label>
+        <select id="default-output-target"></select>
+        <p class="help">
+          Choose among output aliases already approved in
+          <code>config.toml</code>. A disconnected device remains selected and
+          is never replaced automatically.
+        </p>
+      </div>
+      <div class="toolbar">
+        <button id="refresh-inventory" type="button">Refresh Voices and Outputs</button>
+      </div>
+      <p id="output-inventory-message" class="muted" role="status" aria-live="polite"></p>
     </section>
 
     <section class="card" aria-labelledby="playback-heading">
@@ -378,7 +398,17 @@ export function settingsViewHtml(): string {
           <input id="maximum-characters" type="number" min="1" max="10000" step="1" required>
           <p class="help">Between 1 and 10,000 characters.</p>
         </div>
+        <div class="field">
+          <label for="system-voice">System voice</label>
+          <select id="system-voice"></select>
+          <p class="help">
+            Available for the built-in system backend. The default follows
+            Agent Speak and the operating system; provider voices remain in
+            <code>provider_options</code>.
+          </p>
+        </div>
       </div>
+      <p id="voice-inventory-message" class="muted" role="status" aria-live="polite"></p>
     </section>
 
     <section class="card" aria-labelledby="audio-cues-heading">
@@ -504,6 +534,8 @@ export function settingsViewHtml(): string {
     let revision = null;
     let dirty = false;
     let busy = true;
+    let inventoryBusy = true;
+    let runtimeInventory = null;
     let stale = false;
     let speechBackend = "";
 
@@ -589,6 +621,125 @@ export function settingsViewHtml(): string {
         }
         list.append(row);
       }
+    }
+
+    function outputAllowLabel(allow) {
+      if (allow.includes("audio") && allow.includes("speech")) {
+        return "audio and speech";
+      }
+      return allow.length === 0 ? "no playback kinds" : allow.join(" and ");
+    }
+
+    function populateInventory(inventory, outputValue, voiceValue) {
+      runtimeInventory = inventory;
+
+      const outputSelect = byId("default-output-target");
+      outputSelect.replaceChildren();
+      for (const target of inventory.outputTargets) {
+        const option = document.createElement("option");
+        option.value = target.id;
+        const name = target.displayName === null
+          ? target.description
+          : target.kind === "system_default"
+            ? "System default — " + target.displayName
+            : target.displayName;
+        option.textContent = name + " — " + target.id +
+          " (" + outputAllowLabel(target.allow) + ")" +
+          (target.availability === "unavailable" ? " — unavailable" : "");
+        option.title = target.description;
+        outputSelect.append(option);
+      }
+      if (
+        outputValue.length > 0 &&
+        !inventory.outputTargets.some((target) => target.id === outputValue)
+      ) {
+        const missing = document.createElement("option");
+        missing.value = outputValue;
+        missing.textContent = outputValue + " — not present in the loaded profile";
+        outputSelect.prepend(missing);
+      }
+      outputSelect.value = outputValue;
+
+      const unavailableOutput = inventory.outputTargets.some(
+        (target) => target.availability === "unavailable"
+      );
+      const outputMessage = byId("output-inventory-message");
+      outputMessage.textContent = inventory.outputMessage.length > 0
+        ? inventory.outputMessage
+        : unavailableOutput
+          ? "One or more configured output devices are not currently available."
+          : "Output availability is current.";
+      outputMessage.className = inventory.outputMessage.length > 0 || unavailableOutput
+        ? "warning"
+        : "muted";
+
+      const voiceSelect = byId("system-voice");
+      voiceSelect.replaceChildren();
+      if (speechBackend !== "system") {
+        const managed = document.createElement("option");
+        managed.value = "";
+        managed.textContent = "Managed by provider settings";
+        voiceSelect.append(managed);
+      } else {
+        const defaultVoice = inventory.voices.find((voice) => voice.isDefault);
+        const automatic = document.createElement("option");
+        automatic.value = "";
+        automatic.textContent = defaultVoice === undefined
+          ? "Agent Speak default"
+          : "Agent Speak default — " + defaultVoice.displayName;
+        voiceSelect.append(automatic);
+        for (const voice of inventory.voices) {
+          const option = document.createElement("option");
+          option.value = voice.id;
+          option.textContent = voice.displayName +
+            (voice.language.length > 0 ? " — " + voice.language : "") +
+            (voice.gender.length > 0 ? " — " + voice.gender : "");
+          option.title = voice.description.length > 0
+            ? voice.description + " (" + voice.id + ")"
+            : voice.id;
+          voiceSelect.append(option);
+        }
+        if (
+          voiceValue !== null &&
+          voiceValue.length > 0 &&
+          !inventory.voices.some((voice) => voice.id === voiceValue)
+        ) {
+          const missing = document.createElement("option");
+          missing.value = voiceValue;
+          missing.textContent = voiceValue + " — unavailable";
+          voiceSelect.prepend(missing);
+        }
+        voiceSelect.value = voiceValue === null ? "" : voiceValue;
+      }
+
+      const missingVoice =
+        speechBackend === "system" &&
+        voiceValue !== null &&
+        voiceValue.length > 0 &&
+        !inventory.voices.some((voice) => voice.id === voiceValue);
+      const voiceMessage = byId("voice-inventory-message");
+      voiceMessage.textContent = inventory.voiceMessage.length > 0
+        ? inventory.voiceMessage
+        : missingVoice
+          ? "The configured system voice is not currently available."
+          : "System voice availability is current.";
+      voiceMessage.className = inventory.voiceMessage.length > 0 || missingVoice
+        ? "warning"
+        : "muted";
+      syncInventoryControls();
+    }
+
+    function syncInventoryControls() {
+      const outputSelect = byId("default-output-target");
+      const voiceSelect = byId("system-voice");
+      outputSelect.disabled = busy || inventoryBusy || outputSelect.options.length === 0;
+      voiceSelect.disabled =
+        busy ||
+        inventoryBusy ||
+        speechBackend !== "system" ||
+        runtimeInventory === null ||
+        !runtimeInventory.voiceSelectable;
+      byId("refresh-inventory").disabled = busy || inventoryBusy;
     }
 
     function markDraftChanged(message) {
@@ -778,6 +929,7 @@ export function settingsViewHtml(): string {
         syncDefaultConcurrency();
       }
       syncAudioCueControls();
+      syncInventoryControls();
       applyButton.disabled = value || !dirty;
       reloadButton.disabled = value || revision === null;
     }
@@ -854,6 +1006,9 @@ export function settingsViewHtml(): string {
           arbitraryLocalAudio: byId("arbitrary-local-audio").checked,
           arbitraryText: byId("arbitrary-text").checked
         },
+        outputs: {
+          defaultTarget: byId("default-output-target").value
+        },
         playback: {
           allowedConcurrency: allowedConcurrency,
           defaultConcurrency: byId("default-concurrency").value,
@@ -865,7 +1020,10 @@ export function settingsViewHtml(): string {
         },
         tts: {
           enabled: byId("tts-enabled").checked,
-          maximumCharacters: Number(byId("maximum-characters").value)
+          maximumCharacters: Number(byId("maximum-characters").value),
+          systemVoiceId: speechBackend === "system"
+            ? byId("system-voice").value
+            : null
         },
         logging: {
           level: byId("logging-level").value
@@ -978,6 +1136,12 @@ export function settingsViewHtml(): string {
       byId("audio-cue-count").textContent = String(state.summary.audioCueCount);
       byId("history-enabled").textContent = state.summary.historyEnabled ? "Enabled" : "Disabled";
       populatePlayback(state.playback);
+      inventoryBusy = false;
+      populateInventory(
+        state.runtimeInventory,
+        state.settings.outputs.defaultTarget,
+        state.settings.tts.systemVoiceId
+      );
 
       pendingAudioFiles.clear();
       audioCues = state.settings.audioCues.map((cue) => ({
@@ -1098,6 +1262,18 @@ export function settingsViewHtml(): string {
     byId("open-devices").addEventListener("click", () => send("openDevices"));
     byId("open-provider-folder").addEventListener("click", () => send("openProviderFolder"));
     byId("open-diagnostics").addEventListener("click", () => send("openDiagnostics"));
+    byId("refresh-inventory").addEventListener("click", () => {
+      inventoryBusy = true;
+      syncInventoryControls();
+      byId("output-inventory-message").textContent = "Refreshing output availability…";
+      byId("output-inventory-message").className = "muted";
+      byId("voice-inventory-message").textContent = "Refreshing system voices…";
+      byId("voice-inventory-message").className = "muted";
+      vscode.postMessage({
+        type: "refreshInventory",
+        expectedRevision: revision
+      });
+    });
     byId("refresh-playback").addEventListener("click", () => {
       setPlaybackMessage("Refreshing playback activity…", false);
       send("refreshPlayback");
@@ -1122,7 +1298,15 @@ export function settingsViewHtml(): string {
         setStatus(typeof data.notice === "string" ? data.notice : "");
       } else if (data.type === "playbackState") {
         populatePlayback(data.playback, data.notice);
+      } else if (data.type === "inventoryState") {
+        const outputValue = byId("default-output-target").value;
+        const voiceValue = speechBackend === "system"
+          ? byId("system-voice").value
+          : null;
+        inventoryBusy = false;
+        populateInventory(data.runtimeInventory, outputValue, voiceValue);
       } else if (data.type === "error") {
+        inventoryBusy = false;
         if (revision === null) {
           setBusy(true);
           reloadButton.disabled = false;

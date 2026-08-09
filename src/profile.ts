@@ -18,6 +18,8 @@ export const MAXIMUM_AUDIO_CUES = 256;
 
 export type ConcurrencyMode = "enqueue" | "interrupt";
 export type LogLevel = "error" | "warning" | "info" | "debug" | "trace";
+export type OutputCategory = "audio" | "speech";
+export type OutputTargetKind = "device" | "system_default";
 export type AudioCueSettings =
   | {
       readonly defaultGain: number;
@@ -40,6 +42,9 @@ export interface CoreProfileSettings {
     readonly arbitraryLocalAudio: boolean;
     readonly arbitraryText: boolean;
   };
+  readonly outputs: {
+    readonly defaultTarget: string;
+  };
   readonly playback: {
     readonly allowedConcurrency: readonly ConcurrencyMode[];
     readonly defaultConcurrency: ConcurrencyMode;
@@ -52,6 +57,7 @@ export interface CoreProfileSettings {
   readonly tts: {
     readonly enabled: boolean;
     readonly maximumCharacters: number;
+    readonly systemVoiceId: string | null;
   };
   readonly logging: {
     readonly level: LogLevel;
@@ -59,10 +65,19 @@ export interface CoreProfileSettings {
 }
 
 export interface ProfileDocument {
+  readonly outputTargets: readonly ProfileOutputTarget[];
   readonly revision: string;
   readonly settings: CoreProfileSettings;
   readonly summary: ProfileSummary;
   readonly source: string;
+}
+
+export interface ProfileOutputTarget {
+  readonly allow: readonly OutputCategory[];
+  readonly description: string;
+  readonly deviceId: string | null;
+  readonly id: string;
+  readonly kind: OutputTargetKind;
 }
 
 export interface ProfileSummary {
@@ -100,6 +115,7 @@ export async function readProfileDocument(
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const root = record(new TomlDocument(source).toJsObject, "profile");
   return {
+    outputTargets: outputTargetsFromParsedProfile(root),
     revision: profileRevision(bytes),
     settings: settingsFromParsedProfile(root),
     summary: summaryFromParsedProfile(root),
@@ -114,6 +130,7 @@ export function settingsFromToml(source: string): CoreProfileSettings {
 
 function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
   const permissions = record(root.permissions, "permissions");
+  const outputs = record(root.outputs, "outputs");
   const playback = record(root.playback, "playback");
   const tts = record(root.tts, "tts");
   const logging = record(root.logging, "logging");
@@ -123,6 +140,9 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
     permissions: {
       arbitraryLocalAudio: permissions.arbitrary_local_audio,
       arbitraryText: permissions.arbitrary_text
+    },
+    outputs: {
+      defaultTarget: outputs.default_target
     },
     playback: {
       allowedConcurrency: playback.allowed_concurrency,
@@ -135,7 +155,13 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
     },
     tts: {
       enabled: tts.enabled,
-      maximumCharacters: tts.maximum_characters
+      maximumCharacters: tts.maximum_characters,
+      systemVoiceId:
+        tts.backend === "system"
+          ? tts.voice_id === undefined
+            ? ""
+            : tts.voice_id
+          : null
     },
     logging: {
       level: logging.level
@@ -173,13 +199,18 @@ export function validateCoreProfileSettings(
 ): CoreProfileSettings {
   const root = exactRecord(
     value,
-    ["audioCues", "permissions", "playback", "tts", "logging"],
+    ["audioCues", "permissions", "outputs", "playback", "tts", "logging"],
     "settings"
   );
   const permissions = exactRecord(
     root.permissions,
     ["arbitraryLocalAudio", "arbitraryText"],
     "settings.permissions"
+  );
+  const outputs = exactRecord(
+    root.outputs,
+    ["defaultTarget"],
+    "settings.outputs"
   );
   const playback = exactRecord(
     root.playback,
@@ -196,7 +227,7 @@ export function validateCoreProfileSettings(
   );
   const tts = exactRecord(
     root.tts,
-    ["enabled", "maximumCharacters"],
+    ["enabled", "maximumCharacters", "systemVoiceId"],
     "settings.tts"
   );
   const logging = exactRecord(root.logging, ["level"], "settings.logging");
@@ -220,6 +251,7 @@ export function validateCoreProfileSettings(
     throw new Error("Default concurrency must also be allowed.");
   }
   const ttsEnabled = booleanValue(tts.enabled, "TTS enabled");
+  const systemVoiceId = nullableString(tts.systemVoiceId, "System voice ID");
   const maximumCharacters = integer(
     tts.maximumCharacters,
     "Maximum characters",
@@ -245,6 +277,9 @@ export function validateCoreProfileSettings(
         "Allow arbitrary text"
       )
     },
+    outputs: {
+      defaultTarget: entryId(outputs.defaultTarget, "Default output target")
+    },
     playback: {
       allowedConcurrency,
       defaultConcurrency,
@@ -264,7 +299,8 @@ export function validateCoreProfileSettings(
     },
     tts: {
       enabled: ttsEnabled,
-      maximumCharacters
+      maximumCharacters,
+      systemVoiceId
     },
     logging: {
       level: logLevel(logging.level)
@@ -284,13 +320,27 @@ export function patchProfileSource(
     settings.audioCues
   );
   const permissions = record(root.permissions, "permissions");
+  const outputs = record(root.outputs, "outputs");
   const playback = record(root.playback, "playback");
   const tts = record(root.tts, "tts");
   const logging = record(root.logging, "logging");
+  const configuredOutputs = outputTargetsFromParsedProfile(root);
+  if (!configuredOutputs.some((target) => target.id === settings.outputs.defaultTarget)) {
+    throw new Error("Default output target must identify a configured output.");
+  }
+  const systemBackend = tts.backend === "system";
+  if (systemBackend !== (settings.tts.systemVoiceId !== null)) {
+    throw new Error(
+      systemBackend
+        ? "System TTS requires a system voice selection."
+        : "Provider TTS voice settings remain in provider_options."
+    );
+  }
 
   permissions.arbitrary_text = settings.permissions.arbitraryText;
   permissions.arbitrary_local_audio =
     settings.permissions.arbitraryLocalAudio;
+  outputs.default_target = settings.outputs.defaultTarget;
   playback.minimum_gain = settings.playback.minimumGain;
   playback.maximum_gain = settings.playback.maximumGain;
   playback.default_gain = settings.playback.defaultGain;
@@ -304,6 +354,9 @@ export function patchProfileSource(
       : maximumAudioSeconds;
   tts.enabled = settings.tts.enabled;
   tts.maximum_characters = settings.tts.maximumCharacters;
+  if (settings.tts.systemVoiceId !== null) {
+    tts.voice_id = settings.tts.systemVoiceId;
+  }
   logging.level = settings.logging.level;
   if (audioCuesChanged) {
     delete root.audio_cues;
@@ -398,6 +451,39 @@ function projectAudioCues(value: unknown): UnknownRecord[] {
       return { ...shared, source: cue.source };
     }
     return shared;
+  });
+}
+
+function outputTargetsFromParsedProfile(
+  root: UnknownRecord
+): ProfileOutputTarget[] {
+  const outputs = record(root.outputs, "outputs");
+  if (!Array.isArray(outputs.targets)) {
+    throw new Error("outputs.targets must be a list");
+  }
+  return outputs.targets.map((value, index) => {
+    const target = record(value, `outputs.targets[${index}]`);
+    const kind = target.kind;
+    if (kind !== "device" && kind !== "system_default") {
+      throw new Error(`outputs.targets[${index}].kind is invalid`);
+    }
+    if (!Array.isArray(target.allow)) {
+      throw new Error(`outputs.targets[${index}].allow must be a list`);
+    }
+    const allow = target.allow.map((value) => outputCategory(value));
+    return {
+      allow,
+      description: stringValue(
+        target.description,
+        `outputs.targets[${index}].description`
+      ),
+      deviceId:
+        kind === "device"
+          ? stringValue(target.device_id, `outputs.targets[${index}].device_id`)
+          : null,
+      id: entryId(target.id, `outputs.targets[${index}].id`),
+      kind
+    };
   });
 }
 
@@ -643,6 +729,25 @@ function record(value: unknown, name: string): UnknownRecord {
 function stringValue(value: unknown, name: string): string {
   if (typeof value !== "string") {
     throw new Error(`${name} must be text`);
+  }
+  return value;
+}
+
+function nullableString(value: unknown, name: string): string | null {
+  return value === null ? null : stringValue(value, name);
+}
+
+function entryId(value: unknown, name: string): string {
+  const parsed = stringValue(value, name);
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(parsed)) {
+    throw new Error(`${name} must match [a-zA-Z0-9][a-zA-Z0-9._-]{0,63}`);
+  }
+  return parsed;
+}
+
+function outputCategory(value: unknown): OutputCategory {
+  if (value !== "audio" && value !== "speech") {
+    throw new Error("Output allow entries must be audio or speech");
   }
   return value;
 }

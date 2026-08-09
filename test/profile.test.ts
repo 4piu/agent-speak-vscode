@@ -110,6 +110,9 @@ const BASE_SETTINGS: CoreProfileSettings = {
     arbitraryLocalAudio: false,
     arbitraryText: true
   },
+  outputs: {
+    defaultTarget: "studio"
+  },
   playback: {
     allowedConcurrency: ["enqueue", "interrupt"],
     defaultConcurrency: "enqueue",
@@ -121,7 +124,8 @@ const BASE_SETTINGS: CoreProfileSettings = {
   },
   tts: {
     enabled: true,
-    maximumCharacters: 300
+    maximumCharacters: 300,
+    systemVoiceId: null
   },
   logging: {
     level: "warning"
@@ -184,6 +188,15 @@ describe("profile projection and patching", () => {
       const document = await readProfileDocument(profilePath);
 
       assert.deepEqual(document.settings, BASE_SETTINGS);
+      assert.deepEqual(document.outputTargets, [
+        {
+          allow: ["audio", "speech"],
+          description: "Desk speakers",
+          deviceId: null,
+          id: "studio",
+          kind: "system_default"
+        }
+      ]);
       assert.deepEqual(document.summary, {
         audioCueCount: 2,
         defaultTarget: "studio",
@@ -233,6 +246,48 @@ describe("profile projection and patching", () => {
     assert.match(patched, /voice_id = "voice-not-managed-by-the-form"/);
     assert.match(patched, /history_include_spoken_text = false/);
     assert.match(patched, /^# Prototype profile\./);
+  });
+
+  it("patches the configured output alias and built-in system voice", () => {
+    const source = PROFILE_SOURCE
+      .replace('backend = "opaque-provider"', 'backend = "system"')
+      .replace('voice_id = "voice-not-managed-by-the-form"\n', "")
+      .replace(
+        /\n# provider-block-start[\s\S]*?# provider-block-end\n/,
+        "\n"
+      )
+      .replace(
+        "# output-block-end",
+        `[[outputs.targets]]
+id = "headphones"
+description = "Private listening"
+kind = "device"
+device_id = "coreaudio:headphones"
+allow = ["speech"]
+# output-block-end`
+      );
+    const settings = structuredClone(
+      settingsFromToml(source)
+    ) as Mutable<CoreProfileSettings>;
+    settings.outputs.defaultTarget = "headphones";
+    assert.equal(settings.tts.systemVoiceId, "");
+    settings.tts.systemVoiceId = "com.example.voice.new";
+
+    const patched = patchProfileSource(source, settings);
+
+    assert.equal(
+      settingsFromToml(patched).outputs.defaultTarget,
+      "headphones"
+    );
+    assert.equal(
+      settingsFromToml(patched).tts.systemVoiceId,
+      "com.example.voice.new"
+    );
+    assert.match(patched, /^device_id = "coreaudio:headphones"$/m);
+    assert.equal(
+      markedBlock(patched, "# cue-block-start", "# cue-block-end"),
+      markedBlock(source, "# cue-block-start", "# cue-block-end")
+    );
   });
 
   it("reports form conflicts with opaque audio cues without exposing cue text", () => {
@@ -452,6 +507,20 @@ describe("profile settings validation", () => {
           delete record(settings.tts).enabled;
         },
         expected: /TTS enabled must be true or false/
+      },
+      {
+        name: "invalid output alias",
+        mutate: (settings) => {
+          settings.outputs.defaultTarget = "not a valid alias";
+        },
+        expected: /Default output target must match/
+      },
+      {
+        name: "invalid system voice type",
+        mutate: (settings) => {
+          record(settings.tts).systemVoiceId = false;
+        },
+        expected: /System voice ID must be text/
       },
       {
         name: "non-finite gain",

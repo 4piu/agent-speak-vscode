@@ -32,3 +32,6 @@
   selection, cross-field validation, and whole-block TOML replacement.
 - Add a privacy-preserving playback activity view with targeted cancellation
   and emergency stop for the current extension-owned MCP server session.
+- Add runtime-backed default-output selection among configured aliases and
+  built-in system-voice selection, preserving unavailable values without
+  silent fallback.

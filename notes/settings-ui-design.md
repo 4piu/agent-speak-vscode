@@ -1,7 +1,8 @@
 # Settings UI design investigation
 
-Status: stable-core, audio-cue, and local playback-control views implemented;
-voice, output, provider, history, and preview controls remain deferred
+Status: stable-core, audio-cue, runtime inventory selectors, and local
+playback-control views implemented; output-target management, provider,
+history, and preview controls remain deferred
 
 Opened: 2026-08-08
 
@@ -75,9 +76,11 @@ update the profile only on success.
 
 The form should use VS Code theme variables, keyboard navigation, visible
 labels, descriptions, validation summaries, and standard undo expectations.
-Dynamic selectors should come from Agent Speak's voice, device, and provider
-inspection commands rather than duplicated extension constants. They are
-outside the stable-core prototype.
+Dynamic selectors come from Agent Speak's versioned JSON voice and device
+inspection commands rather than duplicated extension constants. The first
+runtime-backed slice edits the built-in system voice and selects a default
+among existing output aliases. Provider voices and adding/removing output
+targets remain outside the stable-core projection.
 
 The implemented editor parses the complete source with the pinned
 `@decimalturn/toml-patch` library, exposes only an allowlisted projection to the
@@ -114,8 +117,9 @@ document and never performs full serialization from the form model.
 
 1. How should credentials be entered, revealed, and stored while providers
    currently consume plaintext `provider_options`?
-2. How should missing providers and disconnected output devices appear without
-   silently rewriting the configured value?
+2. **Resolved for current selectors:** missing voices and disconnected output
+   devices remain visible as unavailable; the extension never substitutes a
+   different configured value.
 3. Which provider management actions belong in Settings, and which should stay
    explicit commands because they download assets, require licenses, or delete
    data?
@@ -131,10 +135,15 @@ document and never performs full serialization from the form model.
    TTS enabled/character limit, and logging level.
 3. **Complete:** structured audio-cue management with local file selection;
    applying a cue edit may rewrite the complete `audio_cues` block.
-4. **Deferred:** runtime-backed system voice and output-target editors plus
-   user-confirmed audible preview.
-5. **Deferred:** provider-schema controls and catalog/resource management.
-6. **Complete except mute:** show sanitized status for the current
+4. **Complete for existing aliases and system TTS:** runtime-backed system
+   voice selection and default-output selection. Raw output device IDs stay in
+   the extension host and are not posted to the webview. Adding/removing output
+   targets and provider-specific voice catalogs remain deferred.
+5. **Deferred:** user-confirmed audible preview. Preview must be an explicit
+   action, visibly report that it is audible, use a bounded gain policy, and
+   support cancellation before it can ship.
+6. **Deferred:** provider-schema controls and catalog/resource management.
+7. **Complete except mute:** show sanitized status for the current
    extension-owned server session and provide targeted cancellation plus
    emergency stop through Agent Speak's opt-in authenticated loopback channel.
    The descriptor and bearer token remain in the local extension host and are

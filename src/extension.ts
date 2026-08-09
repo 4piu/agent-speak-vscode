@@ -14,10 +14,19 @@ import {
 } from "./control";
 import {
   type SavedProfile,
+  type ProfileDocument,
   profileRevision,
   readProfileDocument,
   savePatchedProfile
 } from "./profile";
+import {
+  type AudioDeviceInventoryItem,
+  type RuntimeInventoryViewState,
+  type SystemVoiceInventoryItem,
+  configuredOutputViews,
+  parseAudioDeviceInventory,
+  parseSystemVoiceInventory
+} from "./inventory";
 import {
   AGENT_SPEAK_VERSION,
   MCP_PROVIDER_ID,
@@ -318,6 +327,9 @@ class AgentSpeakExtension {
         case "refreshPlayback":
           await this.postPlaybackState(panel);
           break;
+        case "refreshInventory":
+          await this.postInventoryState(panel, message.expectedRevision);
+          break;
         case "cancelPlayback":
           try {
             await this.cancelPlaybackFromSettings(panel, message.playbackId);
@@ -369,14 +381,19 @@ class AgentSpeakExtension {
     const profile = await this.ensureProfile();
     const document = await readProfileDocument(profile.fsPath);
     this.profileDefinitionRevision = document.revision;
+    const [playback, runtimeInventory] = await Promise.all([
+      this.playbackViewState(),
+      this.runtimeInventoryViewState(document)
+    ]);
     const state: SettingsViewState = {
       profilePath: profile.fsPath,
       remoteName: vscode.env.remoteName ?? null,
       revision: document.revision,
       runtimeTarget: resolveTarget(),
+      runtimeInventory,
       settings: document.settings,
       summary: document.summary,
-      playback: await this.playbackViewState()
+      playback
     };
     await panel.webview.postMessage({
       type: "state",
@@ -394,6 +411,83 @@ class AgentSpeakExtension {
       playback: await this.playbackViewState(),
       notice
     });
+  }
+
+  private async postInventoryState(
+    panel: vscode.WebviewPanel,
+    expectedRevision: string
+  ): Promise<void> {
+    const document = await readProfileDocument(this.managedProfile.fsPath);
+    if (document.revision !== expectedRevision) {
+      await panel.webview.postMessage({
+        type: "externalChange",
+        revision: document.revision
+      });
+      return;
+    }
+    await panel.webview.postMessage({
+      type: "inventoryState",
+      runtimeInventory: await this.runtimeInventoryViewState(document)
+    });
+  }
+
+  private async runtimeInventoryViewState(
+    document: ProfileDocument
+  ): Promise<RuntimeInventoryViewState> {
+    const deviceRequest = this.runCli(["devices", "--format", "json"], 15_000);
+    const voiceRequest =
+      document.summary.ttsBackend === "system"
+        ? this.runCli(["voices", "--format", "json"], 15_000)
+        : undefined;
+    const [deviceResult, voiceResult] = await Promise.allSettled([
+      deviceRequest,
+      voiceRequest ?? Promise.resolve(undefined)
+    ]);
+
+    let devices: AudioDeviceInventoryItem[] | null = null;
+    let outputMessage = "";
+    if (deviceResult.status === "fulfilled") {
+      try {
+        devices = parseAudioDeviceInventory(deviceResult.value.stdout);
+        outputMessage =
+          devices.length === 0
+            ? "No audio output devices are currently available."
+            : "";
+      } catch {
+        outputMessage = "Current audio-device availability could not be loaded.";
+      }
+    } else {
+      outputMessage = "Current audio-device availability could not be loaded.";
+    }
+
+    let voices: SystemVoiceInventoryItem[] = [];
+    let voiceMessage: string;
+    let voiceSelectable = false;
+    if (document.summary.ttsBackend !== "system") {
+      voiceMessage =
+        `Voice selection for ${document.summary.ttsBackend} remains in provider_options.`;
+    } else if (voiceResult.status === "fulfilled" && voiceResult.value !== undefined) {
+      try {
+        voices = parseSystemVoiceInventory(voiceResult.value.stdout);
+        voiceSelectable = voices.length > 0;
+        voiceMessage =
+          voices.length === 0
+            ? "No system voices are currently available."
+            : "";
+      } catch {
+        voiceMessage = "The system voice inventory could not be loaded.";
+      }
+    } else {
+      voiceMessage = "The system voice inventory could not be loaded.";
+    }
+
+    return {
+      outputMessage,
+      outputTargets: configuredOutputViews(document.outputTargets, devices),
+      voiceMessage,
+      voiceSelectable,
+      voices
+    };
   }
 
   private async playbackViewState(): Promise<PlaybackControlViewState> {

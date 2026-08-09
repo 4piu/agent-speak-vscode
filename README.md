@@ -63,12 +63,18 @@ from any separately installed host instance.
 Open **Agent Speak: Settings** from the Command Palette or the extension's gear
 menu. Its structured form edits the stable core profile settings: permissions,
 playback policy, TTS enablement and character limit, logging level, and the
-ordered list of speech or local-file audio cues. Changes remain a draft until
+ordered list of speech or local-file audio cues. It also uses the bundled
+runtime to show current desktop-host devices and system voices. The default
+output picker chooses among aliases already approved by the profile, and the
+system-voice picker edits the built-in system TTS backend. Disconnected outputs
+and unavailable configured voices remain visible and are never silently
+replaced. Changes remain a draft until
 **Apply Changes** validates a private
 candidate with the bundled Agent Speak runtime and atomically installs it.
 Concurrent or stale edits are rejected without replacing the last valid
-profile. Advanced provider, output, and history data is preserved. Editing the
-cue list may rewrite the complete `[[audio_cues]]` block.
+profile. Adding or removing output aliases, provider-specific voices, provider
+options, and history settings remain in `config.toml` and are preserved by form
+edits. Editing the cue list may rewrite the complete `[[audio_cues]]` block.
 
 The same Settings tab shows recent playback activity for the current
 extension-owned MCP server session. It displays only shortened playback IDs and
@@ -84,7 +90,8 @@ that document is saved in VS Code.
 
 The extension passes the managed profile's absolute path to every
 configuration-aware Agent Speak child, including the MCP server. The standalone
-voice and device inventory commands do not load a profile in Agent Speak 0.1.0.
+voice and device inventory commands do not load a profile; they report the
+current VS Code desktop host even in Remote SSH windows.
 The extension also gives that MCP child a private, extension-owned loopback
 control descriptor for the human playback panel. The bearer token stays in the
 local extension host and is never sent to the settings webview.
