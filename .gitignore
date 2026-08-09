@@ -2,6 +2,7 @@ node_modules/
 dist/
 .vscode-test/
 *.vsix
+.DS_Store
 
 runtime/bin/*
 !runtime/bin/.gitkeep

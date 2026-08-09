@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an Agent Speak extension icon and use the concise **Settings** label in
+  the extension context menu while retaining the **Agent Speak** Command
+  Palette category.
 - Scaffold the local/UI VS Code extension.
 - Register the bundled Agent Speak stdio MCP server.
 - Add automatic local profile setup, voice and device inventory, provider
@@ -22,3 +25,8 @@
 - Document the design requirements for a structured, human-friendly settings
   interface without competing configuration authorities.
 - Reveal the desktop-host provider directory correctly from Remote SSH windows.
+- Add a structured stable-core Settings prototype with draft/apply behavior,
+  formatting-preserving TOML edits, authoritative runtime validation, atomic
+  replacement, and stale/concurrent edit protection.
+- Add dynamic speech/audio-file cue cards with add, remove, reorder, local file
+  selection, cross-field validation, and whole-block TOML replacement.

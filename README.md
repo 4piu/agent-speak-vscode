@@ -61,11 +61,18 @@ managed profile and passes its absolute path to Agent Speak, keeping it isolated
 from any separately installed host instance.
 
 Open **Agent Speak: Settings** from the Command Palette or the extension's gear
-menu to inspect local-host paths and access runtime tools. Use **Open
-config.toml** for the current configuration workflow. The extension validates
-the managed profile with its bundled Agent Speak runtime whenever that document
-is saved in VS Code. A human-friendly structured settings interface is being
-designed as the future primary configuration experience.
+menu. Its structured form edits the stable core profile settings: permissions,
+playback policy, TTS enablement and character limit, logging level, and the
+ordered list of speech or local-file audio cues. Changes remain a draft until
+**Apply Changes** validates a private
+candidate with the bundled Agent Speak runtime and atomically installs it.
+Concurrent or stale edits are rejected without replacing the last valid
+profile. Advanced provider, output, and history data is preserved. Editing the
+cue list may rewrite the complete `[[audio_cues]]` block.
+
+Use **Open config.toml** as the advanced and recovery route for settings not yet
+represented by the form. The extension validates the managed profile whenever
+that document is saved in VS Code.
 
 The extension passes the managed profile's absolute path to every
 configuration-aware Agent Speak child, including the MCP server. The standalone
@@ -116,6 +123,7 @@ notarization, provenance, and third-party notice requirements are complete.
 
 ## License
 
-Apache-2.0. The Linux package also includes separately licensed eSpeak NG
-components and carries their license and distribution notices under
-`runtime/licenses/utterpipe-espeak-ng`.
+Apache-2.0. Bundled dependency notices are in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The Linux package also
+includes separately licensed eSpeak NG components and carries their license
+and distribution notices under `runtime/licenses/utterpipe-espeak-ng`.

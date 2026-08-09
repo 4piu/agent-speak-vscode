@@ -16,6 +16,7 @@
     "AI",
     "Other"
   ],
+  "icon": "resources/icon.png",
   "keywords": [
     "agent",
     "audio",
@@ -62,7 +63,8 @@
       },
       {
         "command": "agentSpeak.openSettings",
-        "title": "Agent Speak: Settings"
+        "title": "Settings",
+        "category": "Agent Speak"
       },
       {
         "command": "agentSpeak.openProviderFolder",
@@ -103,5 +105,8 @@
     "esbuild": "^0.25.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "@decimalturn/toml-patch": "3.0.1"
   }
 }

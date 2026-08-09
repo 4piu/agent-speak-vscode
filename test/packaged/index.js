@@ -17,6 +17,24 @@ const expectedCommands = [
   "agentSpeak.showVoices"
 ];
 
+async function openSettingsTab() {
+  await vscode.commands.executeCommand("agentSpeak.openSettings");
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const tab = vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find(
+        (candidate) =>
+          candidate.input?.viewType === "agentSpeak.settings" ||
+          candidate.label === "Agent Speak Settings"
+      );
+    if (tab) {
+      return tab;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail("Agent Speak Settings webview did not open");
+}
+
 async function sha256(filename) {
   return createHash("sha256").update(await readFile(filename)).digest("hex");
 }
@@ -61,6 +79,18 @@ async function run() {
       when: `extension == ${extensionIdentifier}`
     }
   ]);
+  assert.deepEqual(
+    extension.packageJSON.contributes?.commands?.find(
+      ({ command }) => command === "agentSpeak.openSettings"
+    ),
+    {
+      command: "agentSpeak.openSettings",
+      title: "Settings",
+      category: "Agent Speak"
+    }
+  );
+  assert.equal(extension.packageJSON.icon, "resources/icon.png");
+  await access(path.join(extension.extensionPath, "resources", "icon.png"));
 
   const registeredCommands = new Set(await vscode.commands.getCommands(true));
   for (const command of expectedCommands) {
@@ -73,6 +103,10 @@ async function run() {
     "manifest.json"
   );
   const runtimeManifest = JSON.parse(await readFile(runtimeManifestPath, "utf8"));
+  await access(
+    path.join(extension.extensionPath, "THIRD_PARTY_NOTICES.md"),
+    fsConstants.F_OK
+  );
   assert.equal(runtimeManifest.schema_version, 1);
   assert.equal(runtimeManifest.target, expectedTarget());
   assert.equal(
@@ -161,6 +195,9 @@ async function run() {
 
   const managedProfile = path.join(globalStorage, "config.toml");
   await access(managedProfile, fsConstants.F_OK);
+  if (process.platform !== "win32") {
+    assert.equal((await stat(managedProfile)).mode & 0o777, 0o600);
+  }
   const profileSource = await readFile(managedProfile, "utf8");
   assert.match(profileSource, /^schema_version = 1$/m);
   assert.match(profileSource, /^profile_name = "local"$/m);
@@ -168,6 +205,8 @@ async function run() {
 
   await vscode.commands.executeCommand("agentSpeak.showVoices");
   await vscode.commands.executeCommand("agentSpeak.showDevices");
+  const settingsTab = await openSettingsTab();
+  await vscode.window.tabGroups.close(settingsTab);
 }
 
 module.exports = { run };

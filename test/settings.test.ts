@@ -1,5 +1,6 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Script } from "node:vm";
 
 import { settingsViewHtml } from "../src/settings";
 
@@ -13,12 +14,49 @@ describe("Settings webview", () => {
     assert.equal(html.split(`nonce="${match[1]}"`).length - 1, 2);
   });
 
-  it("uses the VS Code text editor as the configuration fallback", () => {
+  it("offers structured core settings with the text editor as a fallback", () => {
     const html = settingsViewHtml();
     assert.match(html, />Open config\.toml</);
-    assert.match(html, /validates it automatically/);
-    assert.doesNotMatch(html, /<textarea|Save and Apply|Reload from Disk/);
+    assert.match(html, />Apply Changes</);
+    assert.match(html, />Reload from Disk</);
+    assert.match(html, /id="arbitrary-local-audio"/);
+    assert.match(html, /id="minimum-gain-range"/);
+    assert.match(html, /id="maximum-audio-seconds"/);
+    assert.match(html, /id="default-concurrency"/);
+    assert.match(html, /id="tts-enabled"/);
+    assert.match(html, /id="logging-level"/);
     assert.doesNotMatch(html, /Choose Existing Profile|Use Managed Profile/);
     assert.doesNotMatch(html, /Validate Saved Profile/);
+    assert.doesNotMatch(html, /id="profile-name"/);
+    assert.match(
+      html,
+      /id="minimum-gain-range"[^>]+step="0\.01"/
+    );
+    assert.match(html, /Number\(range\.value\)\.toFixed\(2\)/);
+    assert.match(html, /id="audio-cue-template"/);
+    assert.match(html, /class="primary" id="add-audio-cue"/);
+    assert.match(html, /class="danger cue-remove"/);
+    assert.match(html, /button\.danger/);
+    assert.match(html, /type: "chooseAudioFile"/);
+    assert.match(html, /audioFileSelected/);
+  });
+
+  it("keeps profile data out of markup sinks and sends revisioned updates", () => {
+    const html = settingsViewHtml();
+    assert.doesNotMatch(html, /\.innerHTML\s*=/);
+    assert.match(html, /textContent = state\.summary\.ttsBackend/);
+    assert.match(html, /expectedRevision: revision/);
+    assert.match(html, /type: "apply"/);
+    assert.match(html, /send\("reload"\)/);
+    assert.match(html, /data\.type === "externalChange"/);
+    assert.match(html, /spoken text may leave this machine/);
+  });
+
+  it("emits syntactically valid webview JavaScript", () => {
+    const script = settingsViewHtml().match(
+      /<script nonce="[^"]+">([\s\S]+)<\/script>/
+    );
+    assert.ok(script);
+    assert.doesNotThrow(() => new Script(script[1]));
   });
 });

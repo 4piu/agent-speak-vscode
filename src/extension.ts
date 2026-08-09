@@ -1,9 +1,15 @@
 import { constants as fsConstants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, chmod, readFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { CommandError, runCommand } from "./process";
+import {
+  type SavedProfile,
+  profileRevision,
+  readProfileDocument,
+  savePatchedProfile
+} from "./profile";
 import {
   AGENT_SPEAK_VERSION,
   MCP_PROVIDER_ID,
@@ -16,6 +22,7 @@ import {
 } from "./runtime";
 import {
   type SettingsViewMessage,
+  type SettingsViewState,
   settingsViewHtml
 } from "./settings";
 
@@ -28,6 +35,7 @@ class AgentSpeakExtension {
   private readonly executable: vscode.Uri;
   private readonly managedProfile: vscode.Uri;
   private readonly providerDirectory: vscode.Uri;
+  private profileDefinitionRevision = "initial";
   private settingsPanel: vscode.WebviewPanel | undefined;
 
   public constructor(private readonly context: vscode.ExtensionContext) {
@@ -55,7 +63,13 @@ class AgentSpeakExtension {
     await vscode.workspace.fs.createDirectory(this.context.globalStorageUri);
     await vscode.workspace.fs.createDirectory(this.providerDirectory);
     await this.ensureRuntime();
-    await this.ensureProfile();
+    const profile = await this.ensureProfile();
+    this.profileDefinitionRevision = profileRevision(
+      await readFile(profile.fsPath)
+    );
+    const profileWatcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(this.context.globalStorageUri, "config.toml")
+    );
 
     const provider: vscode.McpServerDefinitionProvider<vscode.McpStdioServerDefinition> = {
       onDidChangeMcpServerDefinitions: this.definitionChanged.event,
@@ -75,6 +89,10 @@ class AgentSpeakExtension {
     this.context.subscriptions.push(
       this.output,
       this.definitionChanged,
+      profileWatcher,
+      profileWatcher.onDidChange(() => this.notifySettingsProfileChanged()),
+      profileWatcher.onDidCreate(() => this.notifySettingsProfileChanged()),
+      profileWatcher.onDidDelete(() => this.notifySettingsProfileChanged()),
       vscode.lm.registerMcpServerDefinitionProvider(MCP_PROVIDER_ID, provider),
       this.registerCommand("agentSpeak.openProfile", () => this.openProfile()),
       this.registerCommand("agentSpeak.showVoices", () =>
@@ -116,7 +134,7 @@ class AgentSpeakExtension {
       this.executable.fsPath,
       buildServeArguments(profile.fsPath),
       { [inherited.key]: controlledPath },
-      version
+      `${version}/profile-${this.profileDefinitionRevision}`
     );
     definition.cwd = this.context.globalStorageUri;
     return definition;
@@ -147,6 +165,9 @@ class AgentSpeakExtension {
         this.output.appendLine(
           `Created managed profile: ${this.managedProfile.fsPath}`
         );
+        if (process.platform !== "win32") {
+          await chmod(this.managedProfile.fsPath, 0o600);
+        }
       } catch (error) {
         // Multiple local extension hosts share global storage and can activate
         // concurrently. The losing initializer can safely use the completed
@@ -204,7 +225,6 @@ class AgentSpeakExtension {
   private async openSettings(): Promise<void> {
     if (this.settingsPanel !== undefined) {
       this.settingsPanel.reveal(vscode.ViewColumn.Active);
-      await this.postSettingsState(this.settingsPanel);
       return;
     }
 
@@ -247,6 +267,19 @@ class AgentSpeakExtension {
         case "ready":
           await this.postSettingsState(panel);
           break;
+        case "reload":
+          await this.postSettingsState(panel, "Reloaded from config.toml.");
+          break;
+        case "apply":
+          await this.applySettings(
+            panel,
+            message.expectedRevision,
+            message.settings
+          );
+          break;
+        case "chooseAudioFile":
+          await this.chooseAudioFile(panel, message.requestId);
+          break;
         case "openProfile":
           await this.openProfile();
           break;
@@ -271,15 +304,131 @@ class AgentSpeakExtension {
     }
   }
 
-  private async postSettingsState(panel: vscode.WebviewPanel): Promise<void> {
+  private async postSettingsState(
+    panel: vscode.WebviewPanel,
+    notice?: string
+  ): Promise<void> {
     const profile = await this.ensureProfile();
+    const document = await readProfileDocument(profile.fsPath);
+    this.profileDefinitionRevision = document.revision;
+    const state: SettingsViewState = {
+      profilePath: profile.fsPath,
+      remoteName: vscode.env.remoteName ?? null,
+      revision: document.revision,
+      runtimeTarget: resolveTarget(),
+      settings: document.settings,
+      summary: document.summary
+    };
     await panel.webview.postMessage({
       type: "state",
-      state: {
-        profilePath: profile.fsPath,
-        remoteName: vscode.env.remoteName ?? null,
-        runtimeTarget: resolveTarget()
+      state,
+      notice
+    });
+  }
+
+  private notifySettingsProfileChanged(): void {
+    const panel = this.settingsPanel;
+    if (panel === undefined) {
+      return;
+    }
+    void this.postExternalProfileRevision(panel);
+  }
+
+  private async postExternalProfileRevision(
+    panel: vscode.WebviewPanel
+  ): Promise<void> {
+    let revision: string | null = null;
+    try {
+      revision = profileRevision(await readFile(this.managedProfile.fsPath));
+    } catch {
+      // A missing or temporarily unavailable profile still makes the draft stale.
+    }
+    try {
+      await panel.webview.postMessage({
+        type: "externalChange",
+        revision
+      });
+    } catch {
+      // The panel may have closed while the filesystem notification was read.
+    }
+  }
+
+  private async applySettings(
+    panel: vscode.WebviewPanel,
+    expectedRevision: unknown,
+    settings: unknown
+  ): Promise<void> {
+    if (typeof expectedRevision !== "string") {
+      throw new Error("Settings revision is missing; reload before applying.");
+    }
+    const openProfile = vscode.workspace.textDocuments.find(
+      (document) => document.uri.toString() === this.managedProfile.toString()
+    );
+    if (openProfile?.isDirty) {
+      throw new Error(
+        "config.toml has unsaved editor changes; save or revert them before applying Settings."
+      );
+    }
+
+    await this.ensureRuntime();
+    let result: SavedProfile;
+    try {
+      result = await savePatchedProfile({
+        expectedRevision,
+        profilePath: this.managedProfile.fsPath,
+        settings,
+        validate: async (temporaryPath) => {
+          await this.runCli(
+            buildConfiguredArguments(["validate"], temporaryPath),
+            60_000
+          );
+        }
+      });
+    } catch (error) {
+      if (error instanceof CommandError) {
+        this.output.appendLine(
+          `\nSettings candidate validation failed: ${error.message}`
+        );
+        throw new Error(this.safeValidationMessage(error));
       }
+      throw error;
+    }
+
+    this.profileDefinitionRevision = result.document.revision;
+    if (result.changed) {
+      this.definitionChanged.fire();
+      this.output.appendLine(
+        `Applied managed profile settings: ${this.managedProfile.fsPath}`
+      );
+    }
+    await this.postSettingsState(
+      panel,
+      result.changed
+        ? "Settings saved and applied."
+        : "No changes to apply."
+    );
+  }
+
+  private async chooseAudioFile(
+    panel: vscode.WebviewPanel,
+    requestId: unknown
+  ): Promise<void> {
+    if (typeof requestId !== "string" || !/^[0-9]{1,12}$/.test(requestId)) {
+      throw new Error("Audio-file picker request is invalid.");
+    }
+    const selection = await vscode.window.showOpenDialog({
+      canSelectFiles: true,
+      canSelectFolders: false,
+      canSelectMany: false,
+      filters: {
+        "Supported audio": ["wav", "mp3", "flac", "ogg", "oga"]
+      },
+      openLabel: "Use as Audio Cue"
+    });
+    await panel.webview.postMessage({
+      type: "audioFileSelected",
+      requestId,
+      path: selection?.[0]?.fsPath ?? null
     });
   }
 
@@ -295,6 +444,9 @@ class AgentSpeakExtension {
       await this.runCli(
         buildConfiguredArguments(["validate"], this.managedProfile.fsPath)
       );
+      this.profileDefinitionRevision = (
+        await readProfileDocument(this.managedProfile.fsPath)
+      ).revision;
       this.definitionChanged.fire();
       this.output.appendLine(`Validated profile: ${this.managedProfile.fsPath}`);
       void vscode.window.setStatusBarMessage(
@@ -312,6 +464,26 @@ class AgentSpeakExtension {
       return `${message}: ${error.stderr.trim().slice(0, 2_000)}`;
     }
     return message;
+  }
+
+  private safeValidationMessage(error: CommandError): string {
+    const issues = error.stderr
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) =>
+        /^- (?:schema_version|profile_name|permissions|playback|outputs|tts|logging|audio_cues)(?:[.\[].*)?: /.test(
+          line
+        )
+      )
+      .slice(0, 12)
+      .map((line) => line.slice(0, 400));
+    if (issues.length > 0) {
+      return `Agent Speak rejected these settings:\n${issues.join("\n")}`;
+    }
+    return (
+      "Agent Speak could not validate this settings candidate. " +
+      "The existing config.toml was left unchanged."
+    );
   }
 
   private async openProviderFolder(): Promise<void> {
@@ -348,7 +520,10 @@ class AgentSpeakExtension {
     }
   }
 
-  private async runCli(arguments_: readonly string[]) {
+  private async runCli(
+    arguments_: readonly string[],
+    timeoutMilliseconds?: number
+  ) {
     const inherited = inheritedPathEnvironment();
     const controlledPath = buildControlledPath({
       bundledRuntimeDirectory: this.runtimeDirectory.fsPath,
@@ -357,7 +532,8 @@ class AgentSpeakExtension {
     });
     return runCommand(this.executable.fsPath, arguments_, {
       cwd: this.context.globalStorageUri.fsPath,
-      env: { ...process.env, [inherited.key]: controlledPath }
+      env: { ...process.env, [inherited.key]: controlledPath },
+      timeoutMilliseconds
     });
   }
 
