@@ -351,6 +351,7 @@ export function settingsViewHtml(): string {
           <select id="default-concurrency">
             <option value="enqueue">Enqueue</option>
             <option value="interrupt">Interrupt</option>
+            <option value="mix">Mix</option>
           </select>
           <p class="help">How new playback behaves when audio is already playing.</p>
         </div>
@@ -364,9 +365,18 @@ export function settingsViewHtml(): string {
             <input id="allow-interrupt" type="checkbox" value="interrupt">
             <span>Interrupt</span>
           </label>
+          <label class="check-row" for="allow-mix">
+            <input id="allow-mix" type="checkbox" value="mix">
+            <span>Mix</span>
+          </label>
           <p class="help">The default behavior is always allowed.</p>
         </fieldset>
       </div>
+      <p id="mix-warning" class="notice warning" hidden>
+        Mixed speech can be difficult to understand. Agent Speak preserves
+        relative levels and proportionally reduces gains only when their sum
+        would exceed 1.0 on the same output.
+      </p>
 
       <h3>Limits</h3>
       <div class="field-grid">
@@ -374,6 +384,11 @@ export function settingsViewHtml(): string {
           <label for="maximum-queue-items">Maximum queued items</label>
           <input id="maximum-queue-items" type="number" min="1" max="1024" step="1" required>
           <p class="help">Between 1 and 1,024 queued items.</p>
+        </div>
+        <div class="field">
+          <label for="maximum-mix-streams">Maximum mixed streams</label>
+          <input id="maximum-mix-streams" type="number" min="1" max="32" step="1" required>
+          <p class="help">Between 1 and 32 active streams; additional mix requests wait in the FIFO.</p>
         </div>
         <div class="field">
           <label for="maximum-audio-seconds">Maximum audio seconds</label>
@@ -963,11 +978,12 @@ export function settingsViewHtml(): string {
         ? "Text-to-speech executes the configured " + speechBackend +
           " provider. Depending on that provider, spoken text may leave this machine."
         : "";
+      byId("mix-warning").hidden = !byId("allow-mix").checked;
     }
 
     function syncDefaultConcurrency() {
       const selected = byId("default-concurrency").value;
-      for (const identifier of ["allow-enqueue", "allow-interrupt"]) {
+      for (const identifier of ["allow-enqueue", "allow-interrupt", "allow-mix"]) {
         const checkbox = byId(identifier);
         const isDefault = checkbox.value === selected;
         if (isDefault) {
@@ -984,6 +1000,9 @@ export function settingsViewHtml(): string {
       }
       if (byId("allow-interrupt").checked) {
         allowedConcurrency.push("interrupt");
+      }
+      if (byId("allow-mix").checked) {
+        allowedConcurrency.push("mix");
       }
       return {
         audioCues: audioCues.map((cue) => cue.kind === "speech"
@@ -1015,6 +1034,7 @@ export function settingsViewHtml(): string {
           defaultGain: Number(byId("default-gain-number").value),
           maximumAudioSeconds: byId("maximum-audio-seconds").value,
           maximumGain: Number(byId("maximum-gain-number").value),
+          maximumMixStreams: Number(byId("maximum-mix-streams").value),
           maximumQueueItems: Number(byId("maximum-queue-items").value),
           minimumGain: Number(byId("minimum-gain-number").value)
         },
@@ -1159,6 +1179,8 @@ export function settingsViewHtml(): string {
       byId("default-concurrency").value = state.settings.playback.defaultConcurrency;
       byId("allow-enqueue").checked = state.settings.playback.allowedConcurrency.includes("enqueue");
       byId("allow-interrupt").checked = state.settings.playback.allowedConcurrency.includes("interrupt");
+      byId("allow-mix").checked = state.settings.playback.allowedConcurrency.includes("mix");
+      byId("maximum-mix-streams").value = String(state.settings.playback.maximumMixStreams);
       byId("maximum-queue-items").value = String(state.settings.playback.maximumQueueItems);
       byId("maximum-audio-seconds").value = state.settings.playback.maximumAudioSeconds;
       byId("tts-enabled").checked = state.settings.tts.enabled;

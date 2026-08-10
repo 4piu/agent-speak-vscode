@@ -35,3 +35,6 @@
 - Add runtime-backed default-output selection among configured aliases and
   built-in system-voice selection, preserving unavailable values without
   silent fallback.
+- Add opt-in playback mixing controls for the allowed/default concurrency mode
+  and the bounded active-stream limit, with intelligibility and proportional
+  gain-headroom guidance.

@@ -23,6 +23,9 @@ describe("Settings webview", () => {
     assert.match(html, /id="minimum-gain-range"/);
     assert.match(html, /id="maximum-audio-seconds"/);
     assert.match(html, /id="default-concurrency"/);
+    assert.match(html, /id="allow-mix"/);
+    assert.match(html, /id="maximum-mix-streams"/);
+    assert.match(html, /proportionally reduces gains/);
     assert.match(html, /id="tts-enabled"/);
     assert.match(html, /id="default-output-target"/);
     assert.match(html, /id="system-voice"/);

@@ -41,6 +41,7 @@ default_gain = 0.4
 default_concurrency = "enqueue"
 allowed_concurrency = [ "enqueue", "interrupt" ] # deliberate spacing
 maximum_queue_items = 16
+maximum_mix_streams = 2
 maximum_audio_seconds = 0
 
 # output-block-start
@@ -119,6 +120,7 @@ const BASE_SETTINGS: CoreProfileSettings = {
     defaultGain: 0.4,
     maximumAudioSeconds: "0",
     maximumGain: 0.8,
+    maximumMixStreams: 2,
     maximumQueueItems: 16,
     minimumGain: 0.1
   },
@@ -216,11 +218,12 @@ describe("profile projection and patching", () => {
     const settings = settingsWith((next) => {
       next.permissions.arbitraryLocalAudio = true;
       next.permissions.arbitraryText = false;
-      next.playback.allowedConcurrency = ["interrupt"];
-      next.playback.defaultConcurrency = "interrupt";
+      next.playback.allowedConcurrency = ["interrupt", "mix"];
+      next.playback.defaultConcurrency = "mix";
       next.playback.defaultGain = 0.6;
       next.playback.maximumAudioSeconds = "18446744073709551615";
       next.playback.maximumGain = 0.9;
+      next.playback.maximumMixStreams = 3;
       next.playback.maximumQueueItems = 24;
       next.playback.minimumGain = 0.2;
       next.tts.maximumCharacters = 640;
@@ -246,6 +249,19 @@ describe("profile projection and patching", () => {
     assert.match(patched, /voice_id = "voice-not-managed-by-the-form"/);
     assert.match(patched, /history_include_spoken_text = false/);
     assert.match(patched, /^# Prototype profile\./);
+  });
+
+  it("defaults the mixed-stream limit for profiles created before the field existed", () => {
+    const legacy = PROFILE_SOURCE.replace("maximum_mix_streams = 2\n", "");
+    assert.equal(settingsFromToml(legacy).playback.maximumMixStreams, 2);
+
+    const settings = structuredClone(
+      settingsFromToml(legacy)
+    ) as Mutable<CoreProfileSettings>;
+    settings.playback.maximumMixStreams = 3;
+    const patched = patchProfileSource(legacy, settings);
+    assert.match(patched, /^maximum_mix_streams = 3$/m);
+    assert.equal(settingsFromToml(patched).playback.maximumMixStreams, 3);
   });
 
   it("patches the configured output alias and built-in system voice", () => {
@@ -449,14 +465,16 @@ allow = ["speech"]
       settingsWith((next) => {
         Object.assign(next, settings);
         next.playback.defaultGain = 0.5;
+        next.playback.maximumMixStreams = 3;
       })
     );
 
     assert.equal(patched.endsWith("\n"), false);
-    assert.equal(patched.split("\r\n").length, source.split("\r\n").length);
+    assert.equal(patched.split("\r\n").length, source.split("\r\n").length + 1);
     assert.match(patched, /^# uncommon but valid layout\r$/m);
     assert.match(patched, /^profile_name = "dotted"\r$/m);
     assert.match(patched, /^playback\.default_gain = 0\.5\r$/m);
+    assert.ok(patched.endsWith("playback.maximum_mix_streams = 3"));
     assert.match(patched, /^outputs\.targets = \[/m);
   });
 });
@@ -576,7 +594,21 @@ describe("profile settings validation", () => {
         mutate: (settings) => {
           record(settings.playback).defaultConcurrency = "parallel";
         },
-        expected: /must be enqueue or interrupt/
+        expected: /must be enqueue, interrupt, or mix/
+      },
+      {
+        name: "mixed-stream limit below one",
+        mutate: (settings) => {
+          settings.playback.maximumMixStreams = 0;
+        },
+        expected: /integer between 1 and 32/
+      },
+      {
+        name: "mixed-stream limit above maximum",
+        mutate: (settings) => {
+          settings.playback.maximumMixStreams = 33;
+        },
+        expected: /integer between 1 and 32/
       },
       {
         name: "queue limit below one",

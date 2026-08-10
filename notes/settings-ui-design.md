@@ -132,7 +132,9 @@ document and never performs full serialization from the form model.
 
 1. **Complete:** read-only overview of schema/backend/output/cue/history state.
 2. **Complete:** editable stable core scalars: permissions, playback limits,
-   TTS enabled/character limit, and logging level.
+   TTS enabled/character limit, and logging level. This includes opt-in `mix`,
+   its default/allowlist state, and the bounded active-stream limit with
+   intelligibility/headroom guidance.
 3. **Complete:** structured audio-cue management with local file selection;
    applying a cue edit may rewrite the complete `audio_cues` block.
 4. **Complete for existing aliases and system TTS:** runtime-backed system

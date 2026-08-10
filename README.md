@@ -68,7 +68,10 @@ runtime to show current desktop-host devices and system voices. The default
 output picker chooses among aliases already approved by the profile, and the
 system-voice picker edits the built-in system TTS backend. Disconnected outputs
 and unavailable configured voices remain visible and are never silently
-replaced. Changes remain a draft until
+replaced. Playback policy can opt into `mix`, choose it as the default, and set
+the 1–32 active-stream limit; the form warns that overlapping speech can reduce
+intelligibility and explains proportional per-output gain headroom. Changes
+remain a draft until
 **Apply Changes** validates a private
 candidate with the bundled Agent Speak runtime and atomically installs it.
 Concurrent or stale edits are rejected without replacing the last valid
@@ -80,7 +83,7 @@ The same Settings tab shows recent playback activity for the current
 extension-owned MCP server session. It displays only shortened playback IDs and
 lifecycle states—never spoken text or local file paths. Use **Cancel** for one
 active or queued item, or **Emergency Stop** to discard all queued items and
-stop the active item. Emergency stop is also available from the Command Palette
+stop all active items. Emergency stop is also available from the Command Palette
 as **Agent Speak: Emergency Stop**. Controls become available after VS Code has
 started the MCP server and reset when that server process restarts.
 

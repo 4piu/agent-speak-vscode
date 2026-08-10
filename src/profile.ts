@@ -16,7 +16,7 @@ import { TomlDocument, stringify } from "@decimalturn/toml-patch";
 export const MAXIMUM_PROFILE_BYTES = 1024 * 1024;
 export const MAXIMUM_AUDIO_CUES = 256;
 
-export type ConcurrencyMode = "enqueue" | "interrupt";
+export type ConcurrencyMode = "enqueue" | "interrupt" | "mix";
 export type LogLevel = "error" | "warning" | "info" | "debug" | "trace";
 export type OutputCategory = "audio" | "speech";
 export type OutputTargetKind = "device" | "system_default";
@@ -51,6 +51,7 @@ export interface CoreProfileSettings {
     readonly defaultGain: number;
     readonly maximumAudioSeconds: string;
     readonly maximumGain: number;
+    readonly maximumMixStreams: number;
     readonly maximumQueueItems: number;
     readonly minimumGain: number;
   };
@@ -150,6 +151,7 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
       defaultGain: playback.default_gain,
       maximumAudioSeconds: playback.maximum_audio_seconds,
       maximumGain: playback.maximum_gain,
+      maximumMixStreams: playback.maximum_mix_streams ?? 2,
       maximumQueueItems: playback.maximum_queue_items,
       minimumGain: playback.minimum_gain
     },
@@ -220,6 +222,7 @@ export function validateCoreProfileSettings(
       "defaultGain",
       "maximumAudioSeconds",
       "maximumGain",
+      "maximumMixStreams",
       "maximumQueueItems",
       "minimumGain"
     ],
@@ -289,6 +292,12 @@ export function validateCoreProfileSettings(
         "Maximum audio seconds"
       ),
       maximumGain,
+      maximumMixStreams: integer(
+        playback.maximumMixStreams,
+        "Maximum mixed streams",
+        1,
+        32
+      ),
       maximumQueueItems: integer(
         playback.maximumQueueItems,
         "Maximum queue items",
@@ -322,6 +331,10 @@ export function patchProfileSource(
   const permissions = record(root.permissions, "permissions");
   const outputs = record(root.outputs, "outputs");
   const playback = record(root.playback, "playback");
+  const hasMaximumMixStreams = Object.prototype.hasOwnProperty.call(
+    playback,
+    "maximum_mix_streams"
+  );
   const tts = record(root.tts, "tts");
   const logging = record(root.logging, "logging");
   const configuredOutputs = outputTargetsFromParsedProfile(root);
@@ -347,6 +360,9 @@ export function patchProfileSource(
   playback.default_concurrency = settings.playback.defaultConcurrency;
   playback.allowed_concurrency = [...settings.playback.allowedConcurrency];
   playback.maximum_queue_items = settings.playback.maximumQueueItems;
+  if (hasMaximumMixStreams) {
+    playback.maximum_mix_streams = settings.playback.maximumMixStreams;
+  }
   const maximumAudioSeconds = BigInt(settings.playback.maximumAudioSeconds);
   playback.maximum_audio_seconds =
     maximumAudioSeconds <= BigInt(Number.MAX_SAFE_INTEGER)
@@ -363,10 +379,36 @@ export function patchProfileSource(
   }
 
   document.patch(root);
-  const patched = document.toTomlString;
+  let patched = document.toTomlString;
+  if (!hasMaximumMixStreams && settings.playback.maximumMixStreams !== 2) {
+    patched = insertMaximumMixStreams(
+      patched,
+      settings.playback.maximumMixStreams
+    );
+  }
   return audioCuesChanged && settings.audioCues.length > 0
     ? appendAudioCueBlock(patched, settings.audioCues)
     : patched;
+}
+
+function insertMaximumMixStreams(source: string, value: number): string {
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(newline);
+  const playbackHeader = lines.findIndex((line) =>
+    /^\s*\[\s*playback\s*\]\s*(?:#.*)?$/.test(line)
+  );
+  const setting =
+    playbackHeader >= 0
+      ? `maximum_mix_streams = ${value}`
+      : `playback.maximum_mix_streams = ${value}`;
+
+  if (playbackHeader >= 0) {
+    lines.splice(playbackHeader + 1, 0, setting);
+  } else {
+    const firstTable = lines.findIndex((line) => /^\s*\[/.test(line));
+    lines.splice(firstTable >= 0 ? firstTable : lines.length, 0, setting);
+  }
+  return lines.join(newline);
 }
 
 function sameAudioCues(
@@ -806,8 +848,8 @@ function unsignedIntegerString(value: unknown, name: string): string {
 }
 
 function concurrency(value: unknown, name: string): ConcurrencyMode {
-  if (value !== "enqueue" && value !== "interrupt") {
-    throw new Error(`${name} must be enqueue or interrupt`);
+  if (value !== "enqueue" && value !== "interrupt" && value !== "mix") {
+    throw new Error(`${name} must be enqueue, interrupt, or mix`);
   }
   return value;
 }
