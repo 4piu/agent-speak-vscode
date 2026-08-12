@@ -1,19 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.0.2 - 2026-08-12
 
-- Add an Agent Speak extension icon and use the concise **Settings** label in
-  the extension context menu while retaining the **Agent Speak** Command
-  Palette category.
-- Scaffold the local/UI VS Code extension.
-- Register the bundled Agent Speak stdio MCP server.
-- Add automatic local profile setup, voice and device inventory, provider
-  directory access, and diagnostics.
-- Add controlled provider discovery paths and native runtime staging checks.
-- Exercise installed platform-specific VSIX packages on macOS, Windows, and
-  Linux CI hosts.
-- Bundle the self-contained eSpeak provider and its required legal files in the
-  Linux x64 package.
 - Support Remote SSH windows while keeping the runtime, profile, providers,
   MCP child, and audio on the local VS Code desktop host.
 - Add local-host diagnostics and keep the managed profile on the local
@@ -38,3 +26,18 @@
 - Add opt-in playback mixing controls for the allowed/default concurrency mode
   and the bounded active-stream limit, with intelligibility and proportional
   gain-headroom guidance.
+
+## 0.0.1 - 2026-08-08
+
+- Add an Agent Speak extension icon and use the concise **Settings** label in
+  the extension context menu while retaining the **Agent Speak** Command
+  Palette category.
+- Scaffold the local/UI VS Code extension.
+- Register the bundled Agent Speak stdio MCP server.
+- Add local profile setup, validation, voice and device inventory, provider
+  directory access, and diagnostics.
+- Add controlled provider discovery paths and native runtime staging checks.
+- Exercise installed platform-specific VSIX packages on macOS, Windows, and
+  Linux CI hosts.
+- Bundle the self-contained eSpeak provider and its required legal files in the
+  Linux x64 package.

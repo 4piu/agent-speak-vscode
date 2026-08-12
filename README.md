@@ -25,7 +25,7 @@ Requirements:
 
 - VS Code 1.101 or newer
 - Node.js and npm
-- an Agent Speak 0.1.0 executable for the current platform
+- an Agent Speak 0.2.0 executable for the current platform
 
 Install the development dependencies and stage the native runtime:
 
@@ -45,7 +45,7 @@ On macOS, exercise the installed package in an isolated VS Code extension host:
 
 ```sh
 npm run accept:package -- \
-  --vsix "$PWD/agent-speak-darwin-arm64-0.0.1.vsix"
+  --vsix "$PWD/agent-speak-darwin-arm64-0.0.2.vsix"
 ```
 
 The harness uses the standard macOS installation when present and otherwise
@@ -139,8 +139,9 @@ a platform-sensitive change; packaged artifacts are retained for three days.
 - Windows x64
 - Linux x64, including `utterpipe-espeak-ng` as a separate companion executable
 
-Public Marketplace publication is deferred until the native signing,
-notarization, provenance, and third-party notice requirements are complete.
+Marketplace publication does not sign or notarize the bundled native runtime.
+Release notes must continue to disclose that status; packaged runtime hashes
+and required third-party notices remain part of every target-specific VSIX.
 
 ## License
 
