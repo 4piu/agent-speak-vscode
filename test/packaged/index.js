@@ -51,6 +51,14 @@ function expectedTarget() {
   return target;
 }
 
+function assertSamePath(actual, expected, message) {
+  assert.equal(
+    path.relative(path.resolve(actual), path.resolve(expected)),
+    "",
+    message
+  );
+}
+
 async function run() {
   const extensionsDirectory =
     process.env.AGENT_SPEAK_PACKAGED_EXTENSIONS_DIR;
@@ -60,7 +68,7 @@ async function run() {
 
   const extension = vscode.extensions.getExtension(extensionIdentifier);
   assert.ok(extension, `${extensionIdentifier} was not installed`);
-  assert.equal(
+  assertSamePath(
     path.dirname(extension.extensionPath),
     extensionsDirectory,
     "the test must activate the installed VSIX, not a development copy"
@@ -188,11 +196,11 @@ async function run() {
   assert.equal(diagnostics.extensionHostPolicy, "local UI");
   assert.equal(diagnostics.remoteName, vscode.env.remoteName ?? null);
   assert.equal(diagnostics.runtimeTarget, expectedTarget());
-  assert.equal(diagnostics.extensionPath, extension.extensionPath);
-  assert.equal(diagnostics.globalStoragePath, globalStorage);
-  assert.equal(diagnostics.executablePath, runtimeExecutable);
-  assert.equal(diagnostics.providerDirectoryPath, providerDirectory);
-  assert.equal(diagnostics.mcpWorkingDirectory, globalStorage);
+  assertSamePath(diagnostics.extensionPath, extension.extensionPath);
+  assertSamePath(diagnostics.globalStoragePath, globalStorage);
+  assertSamePath(diagnostics.executablePath, runtimeExecutable);
+  assertSamePath(diagnostics.providerDirectoryPath, providerDirectory);
+  assertSamePath(diagnostics.mcpWorkingDirectory, globalStorage);
   assert.match(diagnostics.controlDescriptorPath, /control-.*\.json$/);
 
   const managedProfile = path.join(globalStorage, "config.toml");
@@ -203,7 +211,7 @@ async function run() {
   const profileSource = await readFile(managedProfile, "utf8");
   assert.match(profileSource, /^schema_version = 1$/m);
   assert.match(profileSource, /^profile_name = "local"$/m);
-  assert.equal(diagnostics.profilePath, managedProfile);
+  assertSamePath(diagnostics.profilePath, managedProfile);
 
   await vscode.commands.executeCommand("agentSpeak.showVoices");
   await vscode.commands.executeCommand("agentSpeak.showDevices");
