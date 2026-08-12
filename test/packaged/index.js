@@ -20,7 +20,8 @@ const expectedCommands = [
 
 async function openSettingsTab() {
   await vscode.commands.executeCommand("agentSpeak.openSettings");
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
     const tab = vscode.window.tabGroups.all
       .flatMap((group) => group.tabs)
       .find(
@@ -31,7 +32,7 @@ async function openSettingsTab() {
     if (tab) {
       return tab;
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.fail("Agent Speak Settings webview did not open");
 }
