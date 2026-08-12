@@ -10,4 +10,5 @@ node_modules/**
 esbuild.mjs
 tsconfig.json
 runtime/bin/.gitkeep
+README.md
 *.vsix

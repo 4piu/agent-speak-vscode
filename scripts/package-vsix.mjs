@@ -31,7 +31,15 @@ const vsce = path.join(
 );
 const result = spawnSync(
   process.execPath,
-  [vsce, "package", "--no-dependencies", "--target", requestedTarget],
+  [
+    vsce,
+    "package",
+    "--no-dependencies",
+    "--readme-path",
+    "MARKETPLACE.md",
+    "--target",
+    requestedTarget
+  ],
   {
     cwd: repositoryRoot,
     encoding: "utf8",

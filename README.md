@@ -45,7 +45,7 @@ On macOS, exercise the installed package in an isolated VS Code extension host:
 
 ```sh
 npm run accept:package -- \
-  --vsix "$PWD/agent-speak-darwin-arm64-0.0.2.vsix"
+  --vsix "$PWD/agent-speak-darwin-arm64-0.0.3.vsix"
 ```
 
 The harness uses the standard macOS installation when present and otherwise

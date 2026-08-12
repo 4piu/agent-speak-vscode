@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.3 - 2026-08-12
+
+- Use a concise, user-facing Marketplace guide inside the VSIX while keeping
+  repository development and CI documentation in the repository README.
+
 ## 0.0.2 - 2026-08-12
 
 - Support Remote SSH windows while keeping the runtime, profile, providers,
