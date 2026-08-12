@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Identify the extension at a glance as an MCP text-to-speech server in its
+  Marketplace display name, short description, keywords, and listing heading.
+- Clarify compatibility with VS Code Agent Host sessions and the separate MCP
+  configuration required by independent agent extensions or terminal clients.
+
 ## 0.0.3 - 2026-08-12
 
 - Use a concise, user-facing Marketplace guide inside the VSIX while keeping

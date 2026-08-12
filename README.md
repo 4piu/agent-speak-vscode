@@ -1,4 +1,4 @@
-# Agent Speak for VS Code
+# Agent Speak — MCP text-to-speech for VS Code
 
 Agent Speak gives VS Code agents local, policy-controlled speech and audio
 tools. The extension launches the existing Agent Speak MCP server; speech,
@@ -18,6 +18,12 @@ VS Code -> extension MCP definition -> agent-speak serve -> audio output
 The extension runs on VS Code's local UI extension host. It does not add an
 entry to `mcp.json`, and it does not implement a second copy of the Agent Speak
 tools or configuration.
+
+Registration is model-neutral: supported agent sessions running through VS
+Code's Agent Host can consume the MCP tools, including Copilot and supported
+Claude or Codex adapters. Independent Claude Code, Codex, OpenCode, and other
+extensions or terminal clients can keep a separate MCP registry and therefore
+need the standalone Agent Speak server configured in that client.
 
 ## Local development
 
