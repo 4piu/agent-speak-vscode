@@ -249,7 +249,7 @@ export function settingsViewHtml(): string {
       <dt>Runtime</dt><dd><code id="runtime-target">Loading…</code></dd>
       <dt>Workspace</dt><dd id="remote-name">Loading…</dd>
       <dt>Schema version</dt><dd id="schema-version">Loading…</dd>
-      <dt>Speech backend</dt><dd><code id="tts-backend">Loading…</code></dd>
+      <dt>Speech provider</dt><dd><code id="tts-provider">Loading…</code></dd>
       <dt>Default output</dt><dd><code id="default-target">Loading…</code></dd>
       <dt>Audio cues</dt><dd id="audio-cue-count">Loading…</dd>
       <dt>History</dt><dd id="history-enabled">Loading…</dd>
@@ -280,7 +280,7 @@ export function settingsViewHtml(): string {
             <input id="arbitrary-text" type="checkbox">
             <span>Allow arbitrary text for speech</span>
           </label>
-          <p class="help">Lets agents send their own text to the configured speech backend.</p>
+          <p class="help">Lets agents send their own text to the configured speech provider.</p>
         </div>
         <div class="field">
           <label class="check-row" for="arbitrary-local-audio">
@@ -417,7 +417,7 @@ export function settingsViewHtml(): string {
           <label for="system-voice">System voice</label>
           <select id="system-voice"></select>
           <p class="help">
-            Available for the built-in system backend. The default follows
+            Available for the built-in system provider. The default follows
             Agent Speak and the operating system; provider voices remain in
             <code>provider_options</code>.
           </p>
@@ -552,7 +552,7 @@ export function settingsViewHtml(): string {
     let inventoryBusy = true;
     let runtimeInventory = null;
     let stale = false;
-    let speechBackend = "";
+    let speechProvider = "";
 
     function byId(identifier) {
       return document.getElementById(identifier);
@@ -690,7 +690,7 @@ export function settingsViewHtml(): string {
 
       const voiceSelect = byId("system-voice");
       voiceSelect.replaceChildren();
-      if (speechBackend !== "system") {
+      if (speechProvider !== "system") {
         const managed = document.createElement("option");
         managed.value = "";
         managed.textContent = "Managed by provider settings";
@@ -728,7 +728,7 @@ export function settingsViewHtml(): string {
       }
 
       const missingVoice =
-        speechBackend === "system" &&
+        speechProvider === "system" &&
         voiceValue !== null &&
         voiceValue.length > 0 &&
         !inventory.voices.some((voice) => voice.id === voiceValue);
@@ -751,7 +751,7 @@ export function settingsViewHtml(): string {
       voiceSelect.disabled =
         busy ||
         inventoryBusy ||
-        speechBackend !== "system" ||
+        speechProvider !== "system" ||
         runtimeInventory === null ||
         !runtimeInventory.voiceSelectable;
       byId("refresh-inventory").disabled = busy || inventoryBusy;
@@ -972,10 +972,10 @@ export function settingsViewHtml(): string {
             : "Speech requests are unavailable because text-to-speech is disabled.";
       }
       const providerWarning = byId("provider-warning");
-      const nativeProvider = speechBackend.startsWith("utterpipe-");
+      const nativeProvider = speechProvider.startsWith("utterpipe-");
       providerWarning.hidden = !ttsEnabled || !nativeProvider;
       providerWarning.textContent = nativeProvider
-        ? "Text-to-speech executes the configured " + speechBackend +
+        ? "Text-to-speech executes the configured " + speechProvider +
           " provider. Depending on that provider, spoken text may leave this machine."
         : "";
       byId("mix-warning").hidden = !byId("allow-mix").checked;
@@ -1041,7 +1041,7 @@ export function settingsViewHtml(): string {
         tts: {
           enabled: byId("tts-enabled").checked,
           maximumCharacters: Number(byId("maximum-characters").value),
-          systemVoiceId: speechBackend === "system"
+          systemVoiceId: speechProvider === "system"
             ? byId("system-voice").value
             : null
         },
@@ -1150,8 +1150,8 @@ export function settingsViewHtml(): string {
         ? "Local window"
         : state.remoteName;
       byId("schema-version").textContent = String(state.summary.schemaVersion);
-      speechBackend = state.summary.ttsBackend;
-      byId("tts-backend").textContent = state.summary.ttsBackend;
+      speechProvider = state.summary.ttsProvider;
+      byId("tts-provider").textContent = state.summary.ttsProvider;
       byId("default-target").textContent = state.summary.defaultTarget;
       byId("audio-cue-count").textContent = String(state.summary.audioCueCount);
       byId("history-enabled").textContent = state.summary.historyEnabled ? "Enabled" : "Disabled";
@@ -1322,7 +1322,7 @@ export function settingsViewHtml(): string {
         populatePlayback(data.playback, data.notice);
       } else if (data.type === "inventoryState") {
         const outputValue = byId("default-output-target").value;
-        const voiceValue = speechBackend === "system"
+        const voiceValue = speechProvider === "system"
           ? byId("system-voice").value
           : null;
         inventoryBusy = false;

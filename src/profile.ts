@@ -86,7 +86,7 @@ export interface ProfileSummary {
   readonly defaultTarget: string;
   readonly historyEnabled: boolean;
   readonly schemaVersion: number;
-  readonly ttsBackend: string;
+  readonly ttsProvider: string;
 }
 
 export interface SavedProfile {
@@ -134,6 +134,10 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
   const outputs = record(root.outputs, "outputs");
   const playback = record(root.playback, "playback");
   const tts = record(root.tts, "tts");
+  const providerOptions =
+    tts.provider_options === undefined
+      ? {}
+      : record(tts.provider_options, "tts.provider_options");
   const logging = record(root.logging, "logging");
 
   return validateCoreProfileSettings({
@@ -159,10 +163,10 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
       enabled: tts.enabled,
       maximumCharacters: tts.maximum_characters,
       systemVoiceId:
-        tts.backend === "system"
-          ? tts.voice_id === undefined
+        tts.provider === "system"
+          ? providerOptions.voice_id === undefined
             ? ""
-            : tts.voice_id
+            : providerOptions.voice_id
           : null
     },
     logging: {
@@ -192,7 +196,7 @@ function summaryFromParsedProfile(root: UnknownRecord): ProfileSummary {
       0,
       Number.MAX_SAFE_INTEGER
     ),
-    ttsBackend: stringValue(tts.backend, "tts.backend")
+    ttsProvider: stringValue(tts.provider, "tts.provider")
   };
 }
 
@@ -336,15 +340,19 @@ export function patchProfileSource(
     "maximum_mix_streams"
   );
   const tts = record(root.tts, "tts");
+  const providerOptions =
+    tts.provider_options === undefined
+      ? {}
+      : record(tts.provider_options, "tts.provider_options");
   const logging = record(root.logging, "logging");
   const configuredOutputs = outputTargetsFromParsedProfile(root);
   if (!configuredOutputs.some((target) => target.id === settings.outputs.defaultTarget)) {
     throw new Error("Default output target must identify a configured output.");
   }
-  const systemBackend = tts.backend === "system";
-  if (systemBackend !== (settings.tts.systemVoiceId !== null)) {
+  const systemProvider = tts.provider === "system";
+  if (systemProvider !== (settings.tts.systemVoiceId !== null)) {
     throw new Error(
-      systemBackend
+      systemProvider
         ? "System TTS requires a system voice selection."
         : "Provider TTS voice settings remain in provider_options."
     );
@@ -371,7 +379,8 @@ export function patchProfileSource(
   tts.enabled = settings.tts.enabled;
   tts.maximum_characters = settings.tts.maximumCharacters;
   if (settings.tts.systemVoiceId !== null) {
-    tts.voice_id = settings.tts.systemVoiceId;
+    providerOptions.voice_id = settings.tts.systemVoiceId;
+    tts.provider_options = providerOptions;
   }
   logging.level = settings.logging.level;
   if (audioCuesChanged) {

@@ -72,7 +72,7 @@ playback policy, TTS enablement and character limit, logging level, and the
 ordered list of speech or local-file audio cues. It also uses the bundled
 runtime to show current desktop-host devices and system voices. The default
 output picker chooses among aliases already approved by the profile, and the
-system-voice picker edits the built-in system TTS backend. Disconnected outputs
+system-voice picker edits the built-in system TTS provider. Disconnected outputs
 and unavailable configured voices remain visible and are never silently
 replaced. Playback policy can opt into `mix`, choose it as the default, and set
 the 1–32 active-stream limit; the form warns that overlapping speech can reduce

@@ -59,7 +59,7 @@ describe("Settings webview", () => {
   it("keeps profile data out of markup sinks and sends revisioned updates", () => {
     const html = settingsViewHtml();
     assert.doesNotMatch(html, /\.innerHTML\s*=/);
-    assert.match(html, /textContent = state\.summary\.ttsBackend/);
+    assert.match(html, /textContent = state\.summary\.ttsProvider/);
     assert.match(html, /expectedRevision: revision/);
     assert.match(html, /type: "apply"/);
     assert.match(html, /send\("reload"\)/);

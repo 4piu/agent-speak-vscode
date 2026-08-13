@@ -57,12 +57,12 @@ allow = ["audio", "speech"]
 
 [tts]
 enabled = true
-backend = "opaque-provider"
-voice_id = "voice-not-managed-by-the-form"
+provider = "opaque-provider"
 maximum_characters = 300
 
 # provider-block-start
 [tts.provider_options]
+voice_id = "voice-not-managed-by-the-form"
 api_key   = "provider-secret-sentinel" # preserve spacing and comment
 endpoint = "https://provider.invalid/v1"
 opaque = { region = "test", retries = 3 }
@@ -204,7 +204,7 @@ describe("profile projection and patching", () => {
         defaultTarget: "studio",
         historyEnabled: false,
         schemaVersion: 1,
-        ttsBackend: "opaque-provider"
+        ttsProvider: "opaque-provider"
       });
       assert.equal(document.source, PROFILE_SOURCE);
       assert.equal(
@@ -266,11 +266,10 @@ describe("profile projection and patching", () => {
 
   it("patches the configured output alias and built-in system voice", () => {
     const source = PROFILE_SOURCE
-      .replace('backend = "opaque-provider"', 'backend = "system"')
-      .replace('voice_id = "voice-not-managed-by-the-form"\n', "")
+      .replace('provider = "opaque-provider"', 'provider = "system"')
       .replace(
         /\n# provider-block-start[\s\S]*?# provider-block-end\n/,
-        "\n"
+        '\n[tts.provider_options]\nvoice_id = ""\n'
       )
       .replace(
         "# output-block-end",
@@ -452,8 +451,8 @@ allow = ["speech"]
       'outputs.default_target = "system"',
       'outputs.targets = [{ id = "system", description = "System", kind = "system_default", allow = ["audio", "speech"] }]',
       "tts.enabled = true",
-      'tts.backend = "system"',
-      'tts.voice_id = ""',
+      'tts.provider = "system"',
+      'tts.provider_options.voice_id = ""',
       "tts.maximum_characters = 300",
       'logging.level = "warning"',
       "logging.history_enabled = false",

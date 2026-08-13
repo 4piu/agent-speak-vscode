@@ -41,7 +41,7 @@ route, not the primary settings experience.
 | Permissions | Checkboxes with explicit risk descriptions | Tool availability changes after apply. |
 | Playback | Numeric controls and concurrency choices | Gain values and allowed/default concurrency have cross-field constraints. |
 | Outputs | Default-target selector and target cards | Device inventory is runtime-discovered; targets are structured records. |
-| Speech | Enable switch, backend and voice selectors, character limit | Voices and installed provider executables are runtime-discovered. |
+| Speech | Enable switch, provider and voice selectors, character limit | Voices and installed provider executables are runtime-discovered. |
 | Logging | Level selector, history switches, path picker | History path is conditional and must resolve on the local host. |
 | Audio cues | Add/edit/remove cards for speech and audio-file cues | Fields depend on cue kind; audio files need a local file picker. |
 | Providers | Schema-driven controls, catalogs, and management actions | Provider schemas, resources, licenses, imports, and secrets vary by provider. |
@@ -130,7 +130,7 @@ document and never performs full serialization from the form model.
 
 ## Delivery slices
 
-1. **Complete:** read-only overview of schema/backend/output/cue/history state.
+1. **Complete:** read-only overview of schema/provider/output/cue/history state.
 2. **Complete:** editable stable core scalars: permissions, playback limits,
    TTS enabled/character limit, and logging level. This includes opt-in `mix`,
    its default/allowlist state, and the bounded active-stream limit with

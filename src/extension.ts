@@ -436,7 +436,7 @@ class AgentSpeakExtension {
   ): Promise<RuntimeInventoryViewState> {
     const deviceRequest = this.runCli(["devices", "--format", "json"], 15_000);
     const voiceRequest =
-      document.summary.ttsBackend === "system"
+      document.summary.ttsProvider === "system"
         ? this.runCli(["voices", "--format", "json"], 15_000)
         : undefined;
     const [deviceResult, voiceResult] = await Promise.allSettled([
@@ -463,9 +463,9 @@ class AgentSpeakExtension {
     let voices: SystemVoiceInventoryItem[] = [];
     let voiceMessage: string;
     let voiceSelectable = false;
-    if (document.summary.ttsBackend !== "system") {
+    if (document.summary.ttsProvider !== "system") {
       voiceMessage =
-        `Voice selection for ${document.summary.ttsBackend} remains in provider_options.`;
+        `Voice selection for ${document.summary.ttsProvider} remains in provider_options.`;
     } else if (voiceResult.status === "fulfilled" && voiceResult.value !== undefined) {
       try {
         voices = parseSystemVoiceInventory(voiceResult.value.stdout);
