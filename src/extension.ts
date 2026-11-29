@@ -125,7 +125,7 @@ class AgentSpeakExtension {
         this.runAndShow("Available voices", ["voices"])
       ),
       this.registerCommand("agentSpeak.showDevices", () =>
-        this.runAndShow("Audio devices", ["devices"])
+        this.runAndShow("Audio devices", ["device", "list"])
       ),
       this.registerCommand("agentSpeak.showHostDiagnostics", () =>
         this.showHostDiagnostics()
@@ -201,7 +201,7 @@ class AgentSpeakExtension {
     if (!(await this.fileExists(this.managedProfile))) {
       await vscode.workspace.fs.createDirectory(this.context.globalStorageUri);
       try {
-        await this.runCli(["init", "--output", this.managedProfile.fsPath]);
+        await this.runCli(["config", "create", "--output", this.managedProfile.fsPath]);
         this.output.appendLine(
           `Created managed profile: ${this.managedProfile.fsPath}`
         );
@@ -357,7 +357,7 @@ class AgentSpeakExtension {
           await this.runAndShow("Available voices", ["voices"]);
           break;
         case "openDevices":
-          await this.runAndShow("Audio devices", ["devices"]);
+          await this.runAndShow("Audio devices", ["device", "list"]);
           break;
         case "openProviderFolder":
           await this.openProviderFolder();
@@ -434,7 +434,7 @@ class AgentSpeakExtension {
   private async runtimeInventoryViewState(
     document: ProfileDocument
   ): Promise<RuntimeInventoryViewState> {
-    const deviceRequest = this.runCli(["devices", "--format", "json"], 15_000);
+    const deviceRequest = this.runCli(["device", "list", "--format", "json"], 15_000);
     const voiceRequest =
       document.summary.ttsProvider === "system"
         ? this.runCli(["voices", "--format", "json"], 15_000)
@@ -619,7 +619,7 @@ class AgentSpeakExtension {
         settings,
         validate: async (temporaryPath) => {
           await this.runCli(
-            buildConfiguredArguments(["validate"], temporaryPath),
+            buildConfiguredArguments(["config", "validate"], temporaryPath),
             60_000
           );
         }
@@ -682,7 +682,7 @@ class AgentSpeakExtension {
     try {
       await this.ensureRuntime();
       await this.runCli(
-        buildConfiguredArguments(["validate"], this.managedProfile.fsPath)
+        buildConfiguredArguments(["config", "validate"], this.managedProfile.fsPath)
       );
       this.profileDefinitionRevision = (
         await readProfileDocument(this.managedProfile.fsPath)
