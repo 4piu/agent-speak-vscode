@@ -59,8 +59,8 @@ describe("MCP launch construction", () => {
 
   it("passes an explicit profile to every config-aware command", () => {
     assert.deepEqual(
-      buildConfiguredArguments(["validate"], "/profiles/config.toml"),
-      ["validate", "--config", "/profiles/config.toml"]
+      buildConfiguredArguments(["config", "validate"], "/profiles/config.toml"),
+      ["config", "validate", "--config", "/profiles/config.toml"]
     );
     assert.deepEqual(
       buildConfiguredArguments(["provider", "info"], "/profiles/config.toml"),
