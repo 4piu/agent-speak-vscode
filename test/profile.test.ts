@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
+import { TomlDocument } from "@decimalturn/toml-patch";
+
 import {
   type CoreProfileSettings,
   patchProfileSource,
@@ -27,7 +29,7 @@ import {
 } from "../src/profile";
 
 const PROFILE_SOURCE = `# Prototype profile. Keep this opening comment byte-for-byte.
-schema_version = 1
+schema_version = 2
 profile_name = "prototype-local"
 
 [permissions]
@@ -45,14 +47,10 @@ maximum_mix_streams = 2
 maximum_audio_seconds = 0
 
 # output-block-start
-[outputs]
-default_target = "studio"
-
-[[outputs.targets]]
-id = "studio"
-description = "Desk speakers"
+[[outputs.devices]]
+name = "studio"
 kind = "system_default"
-allow = ["audio", "speech"]
+tags = ["default"]
 # output-block-end
 
 [tts]
@@ -112,7 +110,7 @@ const BASE_SETTINGS: CoreProfileSettings = {
     arbitraryText: true
   },
   outputs: {
-    defaultTarget: "studio"
+    defaultDevices: ["studio"]
   },
   playback: {
     allowedConcurrency: ["enqueue", "interrupt"],
@@ -156,6 +154,13 @@ function record(value: object): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function parseOutputDevices(source: string): unknown {
+  const root = new TomlDocument(source).toJsObject as {
+    outputs: { devices: unknown };
+  };
+  return JSON.parse(JSON.stringify(root.outputs.devices));
+}
+
 function markedBlock(source: string, start: string, end: string): string {
   const startIndex = source.indexOf(start);
   const endIndex = source.indexOf(end);
@@ -190,20 +195,19 @@ describe("profile projection and patching", () => {
       const document = await readProfileDocument(profilePath);
 
       assert.deepEqual(document.settings, BASE_SETTINGS);
-      assert.deepEqual(document.outputTargets, [
+      assert.deepEqual(document.outputDevices, [
         {
-          allow: ["audio", "speech"],
-          description: "Desk speakers",
           deviceId: null,
-          id: "studio",
-          kind: "system_default"
+          kind: "system_default",
+          name: "studio",
+          tags: ["default"]
         }
       ]);
       assert.deepEqual(document.summary, {
         audioCueCount: 2,
-        defaultTarget: "studio",
+        defaultDevices: ["studio"],
         historyEnabled: false,
-        schemaVersion: 1,
+        schemaVersion: 2,
         ttsProvider: "opaque-provider"
       });
       assert.equal(document.source, PROFILE_SOURCE);
@@ -264,7 +268,7 @@ describe("profile projection and patching", () => {
     assert.equal(settingsFromToml(patched).playback.maximumMixStreams, 3);
   });
 
-  it("patches the configured output alias and built-in system voice", () => {
+  it("moves the default tag between configured outputs and patches the built-in system voice", () => {
     const source = PROFILE_SOURCE
       .replace('provider = "opaque-provider"', 'provider = "system"')
       .replace(
@@ -273,27 +277,48 @@ describe("profile projection and patching", () => {
       )
       .replace(
         "# output-block-end",
-        `[[outputs.targets]]
-id = "headphones"
-description = "Private listening"
+        `[[outputs.devices]]
+name = "headphones"
 kind = "device"
 device_id = "coreaudio:headphones"
-allow = ["speech"]
+tags = ["private", "late-night"] # keep this comment
+
+[[outputs.devices]]
+name = "desk"
+kind = "device"
+device_id = "coreaudio:desk"
 # output-block-end`
       );
     const settings = structuredClone(
       settingsFromToml(source)
     ) as Mutable<CoreProfileSettings>;
-    settings.outputs.defaultTarget = "headphones";
+    assert.deepEqual(settings.outputs.defaultDevices, ["studio"]);
+    settings.outputs.defaultDevices = ["headphones", "desk"];
     assert.equal(settings.tts.systemVoiceId, "");
     settings.tts.systemVoiceId = "com.example.voice.new";
 
     const patched = patchProfileSource(source, settings);
+    const document = parseOutputDevices(patched);
 
-    assert.equal(
-      settingsFromToml(patched).outputs.defaultTarget,
-      "headphones"
+    assert.deepEqual(
+      settingsFromToml(patched).outputs.defaultDevices,
+      ["headphones", "desk"]
     );
+    assert.deepEqual(document, [
+      { name: "studio", kind: "system_default", tags: [] },
+      {
+        name: "headphones",
+        kind: "device",
+        device_id: "coreaudio:headphones",
+        tags: ["private", "late-night", "default"]
+      },
+      {
+        name: "desk",
+        kind: "device",
+        device_id: "coreaudio:desk",
+        tags: ["default"]
+      }
+    ]);
     assert.equal(
       settingsFromToml(patched).tts.systemVoiceId,
       "com.example.voice.new"
@@ -303,6 +328,115 @@ allow = ["speech"]
       markedBlock(patched, "# cue-block-start", "# cue-block-end"),
       markedBlock(source, "# cue-block-start", "# cue-block-end")
     );
+  });
+
+  it("clears the default tag, accepts an empty output list, and rejects unknown defaults", () => {
+    const cleared = patchProfileSource(
+      PROFILE_SOURCE,
+      settingsWith((next) => {
+        next.outputs.defaultDevices = [];
+      })
+    );
+    assert.deepEqual(settingsFromToml(cleared).outputs.defaultDevices, []);
+    assert.deepEqual(parseOutputDevices(cleared), [
+      { name: "studio", kind: "system_default", tags: [] }
+    ]);
+
+    assert.throws(
+      () =>
+        patchProfileSource(
+          PROFILE_SOURCE,
+          settingsWith((next) => {
+            next.outputs.defaultDevices = ["studio", "missing"];
+          })
+        ),
+      /Default output “missing” must identify a configured output/
+    );
+
+    const empty = PROFILE_SOURCE.replace(
+      /# output-block-start[\s\S]*?# output-block-end/,
+      "[outputs]\ndevices = []"
+    );
+    const settings = settingsWith((next) => {
+      next.outputs.defaultDevices = [];
+    });
+    assert.deepEqual(settingsFromToml(empty), settings);
+    assert.equal(patchProfileSource(empty, settings), empty);
+  });
+
+  it("tags outputs that have no tags list, in table and inline layouts", () => {
+    const tables = PROFILE_SOURCE.replace(
+      /# output-block-start[\s\S]*?# output-block-end/,
+      '[[outputs.devices]]\nname = "studio"\nkind = "system_default"\n\n' +
+        '[[outputs.devices]] # desk\nname = "desk"\nkind = "device"\ndevice_id = "coreaudio:desk"'
+    );
+    const settings = settingsWith((next) => {
+      next.outputs.defaultDevices = ["desk"];
+    });
+    const patchedTables = patchProfileSource(tables, settings);
+    assert.match(
+      patchedTables,
+      /\[\[outputs\.devices\]\] # desk\ntags = \["default"\]\nname = "desk"\n/
+    );
+    assert.deepEqual(settingsFromToml(patchedTables).outputs.defaultDevices, ["desk"]);
+    assert.equal(patchProfileSource(patchedTables, settings), patchedTables);
+
+    const inline = PROFILE_SOURCE.replace(
+      /# output-block-start[\s\S]*?# output-block-end/,
+      '[outputs]\ndevices = [{ name = "studio", kind = "system_default" }, { name = "desk", kind = "device", device_id = "coreaudio:desk" }]'
+    );
+    const patchedInline = patchProfileSource(inline, settings);
+    assert.match(patchedInline, /name = "desk", kind = "device", device_id = "coreaudio:desk", tags = \[ ?"default" ?\] \}/);
+    assert.deepEqual(settingsFromToml(patchedInline).outputs.defaultDevices, ["desk"]);
+  });
+
+  it("rejects schema 1 outputs and malformed output devices", () => {
+    const outputBlock = /# output-block-start[\s\S]*?# output-block-end/;
+    const cases: Array<[string, RegExp]> = [
+      [
+        '[outputs]\ndefault_target = "system"\n\n[[outputs.targets]]\nid = "system"\ndescription = "System"\nkind = "system_default"\nallow = ["audio", "speech"]',
+        /outputs\.devices must be a list/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "system_default"\n\n[[outputs.devices]]\nname = "a"\nkind = "system_default"',
+        /outputs\.devices\[1\]\.name must be unique/
+      ],
+      [
+        '[[outputs.devices]]\nname = "bad name"\nkind = "system_default"',
+        /outputs\.devices\[0\]\.name must match/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "speaker"',
+        /outputs\.devices\[0\]\.kind is invalid/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "device"\ndevice_id = "  "',
+        /outputs\.devices\[0\]\.device_id must not be empty/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "device"',
+        /outputs\.devices\[0\]\.device_id must be text/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "system_default"\ndevice_id = "x"',
+        /device_id is not allowed for a system_default output/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "system_default"\ntags = ["default", "default"]',
+        /outputs\.devices\[0\]\.tags must not repeat an entry/
+      ],
+      [
+        '[[outputs.devices]]\nname = "a"\nkind = "system_default"\ntags = ["no spaces"]',
+        /outputs\.devices\[0\]\.tags must match/
+      ]
+    ];
+    for (const [block, expected] of cases) {
+      assert.throws(
+        () => settingsFromToml(PROFILE_SOURCE.replace(outputBlock, block)),
+        expected,
+        block
+      );
+    }
   });
 
   it("reports form conflicts with opaque audio cues without exposing cue text", () => {
@@ -437,7 +571,7 @@ allow = ["speech"]
   it("preserves dotted keys, CRLF line endings, and a missing final newline", () => {
     const source = [
       "# uncommon but valid layout",
-      "schema_version = 1",
+      "schema_version = 2",
       'profile_name = "dotted"',
       "permissions.arbitrary_text = true",
       "permissions.arbitrary_local_audio = false",
@@ -448,8 +582,7 @@ allow = ["speech"]
       'playback.allowed_concurrency = ["enqueue", "interrupt"]',
       "playback.maximum_queue_items = 16",
       "playback.maximum_audio_seconds = 0",
-      'outputs.default_target = "system"',
-      'outputs.targets = [{ id = "system", description = "System", kind = "system_default", allow = ["audio", "speech"] }]',
+      'outputs.devices = [{ name = "this-computer", kind = "system_default", tags = ["default"] }]',
       "tts.enabled = true",
       'tts.provider = "system"',
       'tts.provider_options.voice_id = ""',
@@ -474,7 +607,7 @@ allow = ["speech"]
     assert.match(patched, /^profile_name = "dotted"\r$/m);
     assert.match(patched, /^playback\.default_gain = 0\.5\r$/m);
     assert.ok(patched.endsWith("playback.maximum_mix_streams = 3"));
-    assert.match(patched, /^outputs\.targets = \[/m);
+    assert.match(patched, /^outputs\.devices = \[/m);
   });
 });
 
@@ -526,11 +659,32 @@ describe("profile settings validation", () => {
         expected: /TTS enabled must be true or false/
       },
       {
-        name: "invalid output alias",
+        name: "invalid default output name",
         mutate: (settings) => {
-          settings.outputs.defaultTarget = "not a valid alias";
+          settings.outputs.defaultDevices = ["not a valid name"];
         },
-        expected: /Default output target must match/
+        expected: /Default outputs must match/
+      },
+      {
+        name: "repeated default output",
+        mutate: (settings) => {
+          settings.outputs.defaultDevices = ["studio", "studio"];
+        },
+        expected: /Default outputs must not repeat an entry/
+      },
+      {
+        name: "default outputs not a list",
+        mutate: (settings) => {
+          record(settings.outputs).defaultDevices = "studio";
+        },
+        expected: /Default outputs must be a list/
+      },
+      {
+        name: "schema 1 default target",
+        mutate: (settings) => {
+          record(settings.outputs).defaultTarget = "studio";
+        },
+        expected: /unexpected field: defaultTarget/
       },
       {
         name: "invalid system voice type",

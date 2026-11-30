@@ -210,7 +210,7 @@ async function run() {
     assert.equal((await stat(managedProfile)).mode & 0o777, 0o600);
   }
   const profileSource = await readFile(managedProfile, "utf8");
-  assert.match(profileSource, /^schema_version = 1$/m);
+  assert.match(profileSource, /^schema_version = 2$/m);
   assert.match(profileSource, /^profile_name = "local"$/m);
   assertSamePath(diagnostics.profilePath, managedProfile);
 

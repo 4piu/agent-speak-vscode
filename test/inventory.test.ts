@@ -59,29 +59,26 @@ describe("runtime inventory", () => {
     );
   });
 
-  it("maps configured aliases without exposing raw device IDs", () => {
+  it("maps configured outputs without exposing raw device IDs", () => {
     const views = configuredOutputViews(
       [
         {
-          allow: ["audio", "speech"],
-          description: "Follow the current default",
           deviceId: null,
-          id: "system",
-          kind: "system_default"
+          kind: "system_default",
+          name: "this-computer",
+          tags: ["default"]
         },
         {
-          allow: ["speech"],
-          description: "Desk output",
           deviceId: "coreaudio:desk",
-          id: "desk",
-          kind: "device"
+          kind: "device",
+          name: "desk",
+          tags: ["office"]
         },
         {
-          allow: ["audio"],
-          description: "Disconnected output",
           deviceId: "coreaudio:missing",
-          id: "missing",
-          kind: "device"
+          kind: "device",
+          name: "missing",
+          tags: []
         }
       ],
       [
@@ -94,28 +91,25 @@ describe("runtime inventory", () => {
     );
     assert.deepEqual(views, [
       {
-        allow: ["audio", "speech"],
         availability: "available",
-        description: "Follow the current default",
         displayName: "Desk Speakers",
-        id: "system",
-        kind: "system_default"
+        kind: "system_default",
+        name: "this-computer",
+        tags: ["default"]
       },
       {
-        allow: ["speech"],
         availability: "available",
-        description: "Desk output",
         displayName: "Desk Speakers",
-        id: "desk",
-        kind: "device"
+        kind: "device",
+        name: "desk",
+        tags: ["office"]
       },
       {
-        allow: ["audio"],
         availability: "unavailable",
-        description: "Disconnected output",
         displayName: null,
-        id: "missing",
-        kind: "device"
+        kind: "device",
+        name: "missing",
+        tags: []
       }
     ]);
     assert.doesNotMatch(JSON.stringify(views), /coreaudio:/);

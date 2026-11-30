@@ -250,7 +250,7 @@ export function settingsViewHtml(): string {
       <dt>Workspace</dt><dd id="remote-name">Loading…</dd>
       <dt>Schema version</dt><dd id="schema-version">Loading…</dd>
       <dt>Speech provider</dt><dd><code id="tts-provider">Loading…</code></dd>
-      <dt>Default output</dt><dd><code id="default-target">Loading…</code></dd>
+      <dt>Default outputs</dt><dd><code id="default-devices">Loading…</code></dd>
       <dt>Audio cues</dt><dd id="audio-cue-count">Loading…</dd>
       <dt>History</dt><dd id="history-enabled">Loading…</dd>
     </dl>
@@ -300,15 +300,19 @@ export function settingsViewHtml(): string {
 
     <section class="card" aria-labelledby="outputs-heading">
       <h2 id="outputs-heading">Output</h2>
-      <div class="field">
-        <label for="default-output-target">Default output</label>
-        <select id="default-output-target"></select>
+      <fieldset class="choice-group field">
+        <legend>Default outputs</legend>
+        <div id="default-outputs"></div>
         <p class="help">
-          Choose among output aliases already approved in
-          <code>config.toml</code>. A disconnected device remains selected and
-          is never replaced automatically.
+          Agents that name no device or tag play on the outputs tagged
+          <code>default</code>. Choose which outputs from
+          <code>config.toml</code> carry that tag; their other tags, and
+          adding or removing outputs, stay in <code>config.toml</code>. A
+          disconnected output keeps its tag and is never replaced
+          automatically.
         </p>
-      </div>
+      </fieldset>
+      <p id="default-output-warning" class="notice warning" hidden></p>
       <div class="toolbar">
         <button id="refresh-inventory" type="button">Refresh Voices and Outputs</button>
       </div>
@@ -638,45 +642,65 @@ export function settingsViewHtml(): string {
       }
     }
 
-    function outputAllowLabel(allow) {
-      if (allow.includes("audio") && allow.includes("speech")) {
-        return "audio and speech";
-      }
-      return allow.length === 0 ? "no playback kinds" : allow.join(" and ");
+    function selectedDefaultOutputs() {
+      return Array.from(
+        byId("default-outputs").querySelectorAll("input[type=checkbox]")
+      )
+        .filter((checkbox) => checkbox.checked)
+        .map((checkbox) => checkbox.value);
     }
 
-    function populateInventory(inventory, outputValue, voiceValue) {
+    function defaultOutputRow(name, label, checked) {
+      const row = document.createElement("label");
+      row.className = "check-row";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = name;
+      checkbox.checked = checked;
+      const text = document.createElement("span");
+      text.textContent = label;
+      row.append(checkbox, text);
+      return row;
+    }
+
+    function populateInventory(inventory, defaultOutputs, voiceValue) {
       runtimeInventory = inventory;
 
-      const outputSelect = byId("default-output-target");
-      outputSelect.replaceChildren();
-      for (const target of inventory.outputTargets) {
-        const option = document.createElement("option");
-        option.value = target.id;
-        const name = target.displayName === null
-          ? target.description
-          : target.kind === "system_default"
-            ? "System default — " + target.displayName
-            : target.displayName;
-        option.textContent = name + " — " + target.id +
-          " (" + outputAllowLabel(target.allow) + ")" +
-          (target.availability === "unavailable" ? " — unavailable" : "");
-        option.title = target.description;
-        outputSelect.append(option);
+      const outputList = byId("default-outputs");
+      outputList.replaceChildren();
+      for (const name of defaultOutputs) {
+        if (!inventory.outputDevices.some((output) => output.name === name)) {
+          outputList.append(defaultOutputRow(
+            name,
+            name + " — not present in the loaded profile",
+            true
+          ));
+        }
       }
-      if (
-        outputValue.length > 0 &&
-        !inventory.outputTargets.some((target) => target.id === outputValue)
-      ) {
-        const missing = document.createElement("option");
-        missing.value = outputValue;
-        missing.textContent = outputValue + " — not present in the loaded profile";
-        outputSelect.prepend(missing);
+      for (const output of inventory.outputDevices) {
+        const device = output.kind === "system_default"
+          ? "System default" +
+            (output.displayName === null ? "" : " — " + output.displayName)
+          : output.displayName;
+        const otherTags = output.tags.filter((tag) => tag !== "default");
+        outputList.append(defaultOutputRow(
+          output.name,
+          output.name +
+            (device === null ? "" : " — " + device) +
+            (otherTags.length > 0 ? " (tags: " + otherTags.join(", ") + ")" : "") +
+            (output.availability === "unavailable" ? " — unavailable" : ""),
+          defaultOutputs.includes(output.name)
+        ));
       }
-      outputSelect.value = outputValue;
+      if (outputList.childElementCount === 0) {
+        const empty = document.createElement("p");
+        empty.className = "help";
+        empty.textContent = "No outputs are configured in config.toml.";
+        outputList.append(empty);
+      }
 
-      const unavailableOutput = inventory.outputTargets.some(
-        (target) => target.availability === "unavailable"
+      const unavailableOutput = inventory.outputDevices.some(
+        (output) => output.availability === "unavailable"
       );
       const outputMessage = byId("output-inventory-message");
       outputMessage.textContent = inventory.outputMessage.length > 0
@@ -745,9 +769,10 @@ export function settingsViewHtml(): string {
     }
 
     function syncInventoryControls() {
-      const outputSelect = byId("default-output-target");
       const voiceSelect = byId("system-voice");
-      outputSelect.disabled = busy || inventoryBusy || outputSelect.options.length === 0;
+      for (const checkbox of byId("default-outputs").querySelectorAll("input")) {
+        checkbox.disabled = busy || inventoryBusy;
+      }
       voiceSelect.disabled =
         busy ||
         inventoryBusy ||
@@ -979,6 +1004,15 @@ export function settingsViewHtml(): string {
           " provider. Depending on that provider, spoken text may leave this machine."
         : "";
       byId("mix-warning").hidden = !byId("allow-mix").checked;
+      const defaultOutputWarning = byId("default-output-warning");
+      const defaultCount = selectedDefaultOutputs().length;
+      const outputCount = byId("default-outputs").querySelectorAll("input").length;
+      defaultOutputWarning.hidden = outputCount === 0 || defaultCount === 1;
+      defaultOutputWarning.textContent = defaultCount === 0
+        ? "No output carries the default tag, so agents must name a device or tag to be heard."
+        : defaultCount > 1
+          ? "Several outputs carry the default tag. Agent Speak cannot yet play on several devices at once, so a request without a device or tag fails while more than one of them is listening."
+          : "";
     }
 
     function syncDefaultConcurrency() {
@@ -1026,7 +1060,7 @@ export function settingsViewHtml(): string {
           arbitraryText: byId("arbitrary-text").checked
         },
         outputs: {
-          defaultTarget: byId("default-output-target").value
+          defaultDevices: selectedDefaultOutputs()
         },
         playback: {
           allowedConcurrency: allowedConcurrency,
@@ -1152,14 +1186,16 @@ export function settingsViewHtml(): string {
       byId("schema-version").textContent = String(state.summary.schemaVersion);
       speechProvider = state.summary.ttsProvider;
       byId("tts-provider").textContent = state.summary.ttsProvider;
-      byId("default-target").textContent = state.summary.defaultTarget;
+      byId("default-devices").textContent = state.summary.defaultDevices.length > 0
+        ? state.summary.defaultDevices.join(", ")
+        : "none";
       byId("audio-cue-count").textContent = String(state.summary.audioCueCount);
       byId("history-enabled").textContent = state.summary.historyEnabled ? "Enabled" : "Disabled";
       populatePlayback(state.playback);
       inventoryBusy = false;
       populateInventory(
         state.runtimeInventory,
-        state.settings.outputs.defaultTarget,
+        state.settings.outputs.defaultDevices,
         state.settings.tts.systemVoiceId
       );
 
@@ -1321,12 +1357,13 @@ export function settingsViewHtml(): string {
       } else if (data.type === "playbackState") {
         populatePlayback(data.playback, data.notice);
       } else if (data.type === "inventoryState") {
-        const outputValue = byId("default-output-target").value;
+        const outputValue = selectedDefaultOutputs();
         const voiceValue = speechProvider === "system"
           ? byId("system-voice").value
           : null;
         inventoryBusy = false;
         populateInventory(data.runtimeInventory, outputValue, voiceValue);
+        updateDerivedNotices();
       } else if (data.type === "error") {
         inventoryBusy = false;
         if (revision === null) {

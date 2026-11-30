@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Support Agent Speak profile schema 2: outputs are `[[outputs.devices]]`
+  with names and tags, and Settings chooses which outputs carry the
+  `default` tag instead of a single default output target.
 - Identify the extension at a glance as an MCP text-to-speech server in its
   Marketplace display name, short description, keywords, and listing heading.
 - Clarify compatibility with VS Code Agent Host sessions and the separate MCP
