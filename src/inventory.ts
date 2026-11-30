@@ -1,4 +1,4 @@
-import type { OutputCategory, ProfileOutputTarget } from "./profile";
+import type { ProfileOutputDevice } from "./profile";
 
 const MAXIMUM_INVENTORY_ITEMS = 2_048;
 const MAXIMUM_INVENTORY_TEXT_CHARACTERS = 8_192;
@@ -21,17 +21,16 @@ export interface SystemVoiceInventoryItem {
 export type RuntimeAvailability = "available" | "unavailable" | "unknown";
 
 export interface ConfiguredOutputView {
-  readonly allow: readonly OutputCategory[];
   readonly availability: RuntimeAvailability;
-  readonly description: string;
   readonly displayName: string | null;
-  readonly id: string;
   readonly kind: "device" | "system_default";
+  readonly name: string;
+  readonly tags: readonly string[];
 }
 
 export interface RuntimeInventoryViewState {
   readonly outputMessage: string;
-  readonly outputTargets: readonly ConfiguredOutputView[];
+  readonly outputDevices: readonly ConfiguredOutputView[];
   readonly voiceMessage: string;
   readonly voiceSelectable: boolean;
   readonly voices: readonly SystemVoiceInventoryItem[];
@@ -116,27 +115,26 @@ export function parseSystemVoiceInventory(
 }
 
 export function configuredOutputViews(
-  targets: readonly ProfileOutputTarget[],
+  outputs: readonly ProfileOutputDevice[],
   devices: readonly AudioDeviceInventoryItem[] | null
 ): ConfiguredOutputView[] {
   const defaultDevice = devices?.find((device) => device.isDefault);
-  return targets.map((target) => {
+  return outputs.map((output) => {
     const device =
-      target.kind === "device" && target.deviceId !== null
-        ? devices?.find((candidate) => candidate.deviceId === target.deviceId)
+      output.kind === "device" && output.deviceId !== null
+        ? devices?.find((candidate) => candidate.deviceId === output.deviceId)
         : defaultDevice;
     return {
-      allow: [...target.allow],
       availability:
         devices === null
           ? "unknown"
           : device === undefined
             ? "unavailable"
             : "available",
-      description: target.description,
       displayName: device?.displayName ?? null,
-      id: target.id,
-      kind: target.kind
+      kind: output.kind,
+      name: output.name,
+      tags: [...output.tags]
     };
   });
 }

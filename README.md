@@ -71,7 +71,8 @@ menu. Its structured form edits the stable core profile settings: permissions,
 playback policy, TTS enablement and character limit, logging level, and the
 ordered list of speech or local-file audio cues. It also uses the bundled
 runtime to show current desktop-host devices and system voices. The default
-output picker chooses among aliases already approved by the profile, and the
+outputs checklist chooses which outputs already configured in the profile
+carry the `default` tag (used when an agent names no device or tag), and the
 system-voice picker edits the built-in system TTS provider. Disconnected outputs
 and unavailable configured voices remain visible and are never silently
 replaced. Playback policy can opt into `mix`, choose it as the default, and set
@@ -81,7 +82,7 @@ remain a draft until
 **Apply Changes** validates a private
 candidate with the bundled Agent Speak runtime and atomically installs it.
 Concurrent or stale edits are rejected without replacing the last valid
-profile. Adding or removing output aliases, provider-specific voices, provider
+profile. Adding, renaming or otherwise tagging outputs, provider-specific voices, provider
 options, and history settings remain in `config.toml` and are preserved by form
 edits. Editing the cue list may rewrite the complete `[[audio_cues]]` block.
 

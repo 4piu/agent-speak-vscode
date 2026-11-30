@@ -42,7 +42,7 @@ audio output are working.
 The Settings panel provides structured controls for:
 
 - arbitrary text and local-audio permissions;
-- system voice and approved output selection;
+- system voice and default output selection;
 - gain, duration, queue, interrupt, and bounded mixing policies;
 - TTS enablement and text limits;
 - speech and local-file audio cues, including add, remove, and reorder;

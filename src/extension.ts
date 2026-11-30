@@ -483,7 +483,7 @@ class AgentSpeakExtension {
 
     return {
       outputMessage,
-      outputTargets: configuredOutputViews(document.outputTargets, devices),
+      outputDevices: configuredOutputViews(document.outputDevices, devices),
       voiceMessage,
       voiceSelectable,
       voices

@@ -27,11 +27,14 @@ describe("Settings webview", () => {
     assert.match(html, /id="maximum-mix-streams"/);
     assert.match(html, /proportionally reduces gains/);
     assert.match(html, /id="tts-enabled"/);
-    assert.match(html, /id="default-output-target"/);
+    assert.match(html, /id="default-outputs"/);
+    assert.match(html, /id="default-output-warning"/);
+    assert.match(html, /defaultDevices: selectedDefaultOutputs\(\)/);
+    assert.doesNotMatch(html, /default-output-target|defaultTarget/);
     assert.match(html, /id="system-voice"/);
     assert.match(html, /type: "refreshInventory"/);
     assert.match(html, /data\.type === "inventoryState"/);
-    assert.match(html, /disconnected device remains selected/);
+    assert.match(html, /disconnected\s+output keeps its tag/);
     assert.match(html, /provider voices remain in\s+<code>provider_options<\/code>/);
     assert.match(html, /id="logging-level"/);
     assert.doesNotMatch(html, /Choose Existing Profile|Use Managed Profile/);

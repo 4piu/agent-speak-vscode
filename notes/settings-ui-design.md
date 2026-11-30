@@ -40,7 +40,7 @@ route, not the primary settings experience.
 | General | Read-only profile facts | `schema_version` and descriptive `profile_name` remain in TOML. |
 | Permissions | Checkboxes with explicit risk descriptions | Tool availability changes after apply. |
 | Playback | Numeric controls and concurrency choices | Gain values and allowed/default concurrency have cross-field constraints. |
-| Outputs | Default-target selector and target cards | Device inventory is runtime-discovered; targets are structured records. |
+| Outputs | Default-output checklist (which outputs carry the `default` tag) | Device inventory is runtime-discovered; outputs are structured records with names and tags (profile schema 2). |
 | Speech | Enable switch, provider and voice selectors, character limit | Voices and installed provider executables are runtime-discovered. |
 | Logging | Level selector, history switches, path picker | History path is conditional and must resolve on the local host. |
 | Audio cues | Add/edit/remove cards for speech and audio-file cues | Fields depend on cue kind; audio files need a local file picker. |

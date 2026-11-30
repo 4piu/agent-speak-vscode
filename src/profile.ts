@@ -18,8 +18,9 @@ export const MAXIMUM_AUDIO_CUES = 256;
 
 export type ConcurrencyMode = "enqueue" | "interrupt" | "mix";
 export type LogLevel = "error" | "warning" | "info" | "debug" | "trace";
-export type OutputCategory = "audio" | "speech";
-export type OutputTargetKind = "device" | "system_default";
+export type ServerOutputKind = "device" | "system_default";
+/** Agents that name no device or tag play on the outputs carrying this tag. */
+export const DEFAULT_OUTPUT_TAG = "default";
 export type AudioCueSettings =
   | {
       readonly defaultGain: number;
@@ -43,7 +44,8 @@ export interface CoreProfileSettings {
     readonly arbitraryText: boolean;
   };
   readonly outputs: {
-    readonly defaultTarget: string;
+    /** Names of the outputs that carry the `default` tag, in profile order. */
+    readonly defaultDevices: readonly string[];
   };
   readonly playback: {
     readonly allowedConcurrency: readonly ConcurrencyMode[];
@@ -66,24 +68,23 @@ export interface CoreProfileSettings {
 }
 
 export interface ProfileDocument {
-  readonly outputTargets: readonly ProfileOutputTarget[];
+  readonly outputDevices: readonly ProfileOutputDevice[];
   readonly revision: string;
   readonly settings: CoreProfileSettings;
   readonly summary: ProfileSummary;
   readonly source: string;
 }
 
-export interface ProfileOutputTarget {
-  readonly allow: readonly OutputCategory[];
-  readonly description: string;
+export interface ProfileOutputDevice {
   readonly deviceId: string | null;
-  readonly id: string;
-  readonly kind: OutputTargetKind;
+  readonly kind: ServerOutputKind;
+  readonly name: string;
+  readonly tags: readonly string[];
 }
 
 export interface ProfileSummary {
   readonly audioCueCount: number;
-  readonly defaultTarget: string;
+  readonly defaultDevices: readonly string[];
   readonly historyEnabled: boolean;
   readonly schemaVersion: number;
   readonly ttsProvider: string;
@@ -116,7 +117,7 @@ export async function readProfileDocument(
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const root = record(new TomlDocument(source).toJsObject, "profile");
   return {
-    outputTargets: outputTargetsFromParsedProfile(root),
+    outputDevices: outputDevicesFromParsedProfile(root),
     revision: profileRevision(bytes),
     settings: settingsFromParsedProfile(root),
     summary: summaryFromParsedProfile(root),
@@ -131,7 +132,6 @@ export function settingsFromToml(source: string): CoreProfileSettings {
 
 function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
   const permissions = record(root.permissions, "permissions");
-  const outputs = record(root.outputs, "outputs");
   const playback = record(root.playback, "playback");
   const tts = record(root.tts, "tts");
   const providerOptions =
@@ -147,7 +147,7 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
       arbitraryText: permissions.arbitrary_text
     },
     outputs: {
-      defaultTarget: outputs.default_target
+      defaultDevices: defaultDeviceNames(outputDevicesFromParsedProfile(root))
     },
     playback: {
       allowedConcurrency: playback.allowed_concurrency,
@@ -176,7 +176,6 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
 }
 
 function summaryFromParsedProfile(root: UnknownRecord): ProfileSummary {
-  const outputs = record(root.outputs, "outputs");
   const tts = record(root.tts, "tts");
   const logging = record(root.logging, "logging");
   const audioCues = root.audio_cues ?? [];
@@ -185,7 +184,7 @@ function summaryFromParsedProfile(root: UnknownRecord): ProfileSummary {
   }
   return {
     audioCueCount: audioCues.length,
-    defaultTarget: stringValue(outputs.default_target, "outputs.default_target"),
+    defaultDevices: defaultDeviceNames(outputDevicesFromParsedProfile(root)),
     historyEnabled: booleanValue(
       logging.history_enabled,
       "logging.history_enabled"
@@ -215,7 +214,7 @@ export function validateCoreProfileSettings(
   );
   const outputs = exactRecord(
     root.outputs,
-    ["defaultTarget"],
+    ["defaultDevices"],
     "settings.outputs"
   );
   const playback = exactRecord(
@@ -285,7 +284,7 @@ export function validateCoreProfileSettings(
       )
     },
     outputs: {
-      defaultTarget: entryId(outputs.defaultTarget, "Default output target")
+      defaultDevices: uniqueEntryIds(outputs.defaultDevices, "Default outputs")
     },
     playback: {
       allowedConcurrency,
@@ -333,7 +332,6 @@ export function patchProfileSource(
     settings.audioCues
   );
   const permissions = record(root.permissions, "permissions");
-  const outputs = record(root.outputs, "outputs");
   const playback = record(root.playback, "playback");
   const hasMaximumMixStreams = Object.prototype.hasOwnProperty.call(
     playback,
@@ -345,9 +343,14 @@ export function patchProfileSource(
       ? {}
       : record(tts.provider_options, "tts.provider_options");
   const logging = record(root.logging, "logging");
-  const configuredOutputs = outputTargetsFromParsedProfile(root);
-  if (!configuredOutputs.some((target) => target.id === settings.outputs.defaultTarget)) {
-    throw new Error("Default output target must identify a configured output.");
+  const configuredOutputs = outputDevicesFromParsedProfile(root);
+  const unknownDefault = settings.outputs.defaultDevices.find(
+    (name) => !configuredOutputs.some((output) => output.name === name)
+  );
+  if (unknownDefault !== undefined) {
+    throw new Error(
+      `Default output “${unknownDefault}” must identify a configured output.`
+    );
   }
   const systemProvider = tts.provider === "system";
   if (systemProvider !== (settings.tts.systemVoiceId !== null)) {
@@ -361,7 +364,11 @@ export function patchProfileSource(
   permissions.arbitrary_text = settings.permissions.arbitraryText;
   permissions.arbitrary_local_audio =
     settings.permissions.arbitraryLocalAudio;
-  outputs.default_target = settings.outputs.defaultTarget;
+  const untaggedDefaults = patchDefaultTags(
+    root,
+    settings.outputs.defaultDevices,
+    outputDeviceHeaderCount(source) === configuredOutputs.length
+  );
   playback.minimum_gain = settings.playback.minimumGain;
   playback.maximum_gain = settings.playback.maximumGain;
   playback.default_gain = settings.playback.defaultGain;
@@ -388,16 +395,62 @@ export function patchProfileSource(
   }
 
   document.patch(root);
-  let patched = document.toTomlString;
+  let patched = insertDefaultTags(document.toTomlString, untaggedDefaults);
   if (!hasMaximumMixStreams && settings.playback.maximumMixStreams !== 2) {
     patched = insertMaximumMixStreams(
       patched,
       settings.playback.maximumMixStreams
     );
   }
+  if (untaggedDefaults.length > 0) {
+    const projected = defaultDeviceNames(
+      outputDevicesFromParsedProfile(
+        record(new TomlDocument(patched).toJsObject, "profile")
+      )
+    );
+    if (
+      projected.length !== settings.outputs.defaultDevices.length ||
+      projected.some((name) => !settings.outputs.defaultDevices.includes(name))
+    ) {
+      throw new Error(
+        "Default outputs could not be tagged in this config.toml layout; add the default tag in config.toml."
+      );
+    }
+  }
   return audioCuesChanged && settings.audioCues.length > 0
     ? appendAudioCueBlock(patched, settings.audioCues)
     : patched;
+}
+
+const OUTPUT_DEVICE_HEADER =
+  /^\s*\[\[\s*outputs\s*\.\s*devices\s*\]\]\s*(?:#.*)?$/;
+
+function outputDeviceHeaderCount(source: string): number {
+  return source.split(/\r?\n/).filter((line) => OUTPUT_DEVICE_HEADER.test(line))
+    .length;
+}
+
+/**
+ * toml-patch cannot add a key to an existing `[[outputs.devices]]` table, so
+ * a `tags` line is inserted under the header of each output that needs one.
+ */
+function insertDefaultTags(source: string, indices: readonly number[]): string {
+  if (indices.length === 0) {
+    return source;
+  }
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(newline);
+  let output = -1;
+  for (let line = 0; line < lines.length; line += 1) {
+    if (OUTPUT_DEVICE_HEADER.test(lines[line])) {
+      output += 1;
+      if (indices.includes(output)) {
+        lines.splice(line + 1, 0, `tags = ["${DEFAULT_OUTPUT_TAG}"]`);
+        line += 1;
+      }
+    }
+  }
+  return lines.join(newline);
 }
 
 function insertMaximumMixStreams(source: string, value: number): string {
@@ -505,37 +558,78 @@ function projectAudioCues(value: unknown): UnknownRecord[] {
   });
 }
 
-function outputTargetsFromParsedProfile(
+function outputDevicesFromParsedProfile(
   root: UnknownRecord
-): ProfileOutputTarget[] {
+): ProfileOutputDevice[] {
   const outputs = record(root.outputs, "outputs");
-  if (!Array.isArray(outputs.targets)) {
-    throw new Error("outputs.targets must be a list");
+  if (!Array.isArray(outputs.devices)) {
+    throw new Error("outputs.devices must be a list");
   }
-  return outputs.targets.map((value, index) => {
-    const target = record(value, `outputs.targets[${index}]`);
-    const kind = target.kind;
+  const names = new Set<string>();
+  return outputs.devices.map((value, index) => {
+    const base = `outputs.devices[${index}]`;
+    const output = record(value, base);
+    const name = entryId(output.name, `${base}.name`);
+    if (names.has(name)) {
+      throw new Error(`${base}.name must be unique among outputs.devices`);
+    }
+    names.add(name);
+    const kind = output.kind;
     if (kind !== "device" && kind !== "system_default") {
-      throw new Error(`outputs.targets[${index}].kind is invalid`);
+      throw new Error(`${base}.kind is invalid`);
     }
-    if (!Array.isArray(target.allow)) {
-      throw new Error(`outputs.targets[${index}].allow must be a list`);
+    let deviceId: string | null = null;
+    if (kind === "device") {
+      deviceId = stringValue(output.device_id, `${base}.device_id`);
+      if (deviceId.trim().length === 0) {
+        throw new Error(`${base}.device_id must not be empty`);
+      }
+    } else if (output.device_id !== undefined) {
+      throw new Error(`${base}.device_id is not allowed for a system_default output`);
     }
-    const allow = target.allow.map((value) => outputCategory(value));
-    return {
-      allow,
-      description: stringValue(
-        target.description,
-        `outputs.targets[${index}].description`
-      ),
-      deviceId:
-        kind === "device"
-          ? stringValue(target.device_id, `outputs.targets[${index}].device_id`)
-          : null,
-      id: entryId(target.id, `outputs.targets[${index}].id`),
-      kind
-    };
+    const tags =
+      output.tags === undefined
+        ? []
+        : uniqueEntryIds(output.tags, `${base}.tags`);
+    return { deviceId, kind, name, tags };
   });
+}
+
+function defaultDeviceNames(devices: readonly ProfileOutputDevice[]): string[] {
+  return devices
+    .filter((device) => device.tags.includes(DEFAULT_OUTPUT_TAG))
+    .map((device) => device.name);
+}
+
+/**
+ * Adds or removes only the `default` tag, leaving every other tag, its order
+ * and the rest of each output untouched. Returns the indices of outputs that
+ * have no `tags` key yet and need one inserted as text, when `deferMissing`.
+ */
+function patchDefaultTags(
+  root: UnknownRecord,
+  defaultDevices: readonly string[],
+  deferMissing: boolean
+): number[] {
+  const outputs = record(root.outputs, "outputs");
+  const devices = outputs.devices as unknown[];
+  const missing: number[] = [];
+  for (const [index, value] of devices.entries()) {
+    const output = record(value, `outputs.devices[${index}]`);
+    const tags = output.tags === undefined ? [] : (output.tags as string[]);
+    const wanted = defaultDevices.includes(output.name as string);
+    if (tags.includes(DEFAULT_OUTPUT_TAG) === wanted) {
+      continue;
+    }
+    if (wanted && output.tags === undefined && deferMissing) {
+      missing.push(index);
+      continue;
+    }
+    output.tags = wanted
+      ? [...tags, DEFAULT_OUTPUT_TAG]
+      : tags.filter((tag) => tag !== DEFAULT_OUTPUT_TAG);
+  }
+  return missing;
 }
 
 function validateAudioCues(
@@ -796,11 +890,15 @@ function entryId(value: unknown, name: string): string {
   return parsed;
 }
 
-function outputCategory(value: unknown): OutputCategory {
-  if (value !== "audio" && value !== "speech") {
-    throw new Error("Output allow entries must be audio or speech");
+function uniqueEntryIds(value: unknown, name: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`${name} must be a list`);
   }
-  return value;
+  const entries = value.map((entry) => entryId(entry, name));
+  if (new Set(entries).size !== entries.length) {
+    throw new Error(`${name} must not repeat an entry`);
+  }
+  return entries;
 }
 
 function booleanValue(value: unknown, name: string): boolean {
