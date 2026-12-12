@@ -19,7 +19,7 @@ describe("Settings webview", () => {
     assert.match(html, />Open config\.toml</);
     assert.match(html, />Apply Changes</);
     assert.match(html, />Reload from Disk</);
-    assert.match(html, /id="arbitrary-local-audio"/);
+    assert.doesNotMatch(html, /arbitrary-local-audio/, "local-file playback was removed from Agent Speak");
     assert.match(html, /id="minimum-gain-range"/);
     assert.match(html, /id="maximum-audio-seconds"/);
     assert.match(html, /id="default-concurrency"/);
