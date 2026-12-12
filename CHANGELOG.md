@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bundle Agent Speak 0.3.0 and, on Linux, eSpeak NG 0.2.0. Speech engines you
+  installed yourself need updating too (eSpeak NG 0.2.0, Pocket TTS 0.3.0,
+  OpenAI HTTP 0.2.0 or later).
+- Remove the setting that let agents play any local audio file; Agent Speak
+  0.3.0 no longer offers it. Audio cues still play the files they name.
 - Support Agent Speak profile schema 2: outputs are `[[outputs.devices]]`
   with names and tags, and Settings chooses which outputs carry the
   `default` tag instead of a single default output target.
