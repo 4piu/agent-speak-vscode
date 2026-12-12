@@ -282,18 +282,7 @@ export function settingsViewHtml(): string {
           </label>
           <p class="help">Lets agents send their own text to the configured speech provider.</p>
         </div>
-        <div class="field">
-          <label class="check-row" for="arbitrary-local-audio">
-            <input id="arbitrary-local-audio" type="checkbox">
-            <span>Allow arbitrary local audio</span>
-          </label>
-          <p class="help">Lets agents request playback of local audio files visible to Agent Speak.</p>
-        </div>
       </div>
-      <p id="local-audio-warning" class="notice warning" hidden>
-        Local audio access broadens what agents can play. Enable it only when
-        you trust the agents using this profile.
-      </p>
       <p id="speech-availability" class="notice" hidden></p>
       <p id="provider-warning" class="notice warning" hidden></p>
     </section>
@@ -981,7 +970,6 @@ export function settingsViewHtml(): string {
     }
 
     function updateDerivedNotices() {
-      byId("local-audio-warning").hidden = !byId("arbitrary-local-audio").checked;
       const textAllowed = byId("arbitrary-text").checked;
       const ttsEnabled = byId("tts-enabled").checked;
       const availability = byId("speech-availability");
@@ -1056,7 +1044,6 @@ export function settingsViewHtml(): string {
             }
         ),
         permissions: {
-          arbitraryLocalAudio: byId("arbitrary-local-audio").checked,
           arbitraryText: byId("arbitrary-text").checked
         },
         outputs: {
@@ -1210,7 +1197,6 @@ export function settingsViewHtml(): string {
       }));
       renderAudioCues();
 
-      byId("arbitrary-local-audio").checked = state.settings.permissions.arbitraryLocalAudio;
       byId("arbitrary-text").checked = state.settings.permissions.arbitraryText;
       byId("default-concurrency").value = state.settings.playback.defaultConcurrency;
       byId("allow-enqueue").checked = state.settings.playback.allowedConcurrency.includes("enqueue");

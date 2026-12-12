@@ -40,7 +40,6 @@ export type AudioCueSettings =
 export interface CoreProfileSettings {
   readonly audioCues: readonly AudioCueSettings[];
   readonly permissions: {
-    readonly arbitraryLocalAudio: boolean;
     readonly arbitraryText: boolean;
   };
   readonly outputs: {
@@ -143,7 +142,6 @@ function settingsFromParsedProfile(root: UnknownRecord): CoreProfileSettings {
   return validateCoreProfileSettings({
     audioCues: projectAudioCues(root.audio_cues),
     permissions: {
-      arbitraryLocalAudio: permissions.arbitrary_local_audio,
       arbitraryText: permissions.arbitrary_text
     },
     outputs: {
@@ -209,7 +207,7 @@ export function validateCoreProfileSettings(
   );
   const permissions = exactRecord(
     root.permissions,
-    ["arbitraryLocalAudio", "arbitraryText"],
+    ["arbitraryText"],
     "settings.permissions"
   );
   const outputs = exactRecord(
@@ -274,10 +272,6 @@ export function validateCoreProfileSettings(
   return {
     audioCues,
     permissions: {
-      arbitraryLocalAudio: booleanValue(
-        permissions.arbitraryLocalAudio,
-        "Allow arbitrary local audio"
-      ),
       arbitraryText: booleanValue(
         permissions.arbitraryText,
         "Allow arbitrary text"
@@ -362,8 +356,11 @@ export function patchProfileSource(
   }
 
   permissions.arbitrary_text = settings.permissions.arbitraryText;
-  permissions.arbitrary_local_audio =
-    settings.permissions.arbitraryLocalAudio;
+  // Agent Speak removed local-file playback: a profile saying `true` is
+  // refused, so saving drops that; `false` still loads and stays as is.
+  if (permissions.arbitrary_local_audio === true) {
+    delete permissions.arbitrary_local_audio;
+  }
   const untaggedDefaults = patchDefaultTags(
     root,
     settings.outputs.defaultDevices,

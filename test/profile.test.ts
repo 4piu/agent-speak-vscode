@@ -106,7 +106,6 @@ const BASE_SETTINGS: CoreProfileSettings = {
     }
   ],
   permissions: {
-    arbitraryLocalAudio: false,
     arbitraryText: true
   },
   outputs: {
@@ -220,7 +219,6 @@ describe("profile projection and patching", () => {
 
   it("patches form-owned values while preserving opaque sections byte-for-byte", () => {
     const settings = settingsWith((next) => {
-      next.permissions.arbitraryLocalAudio = true;
       next.permissions.arbitraryText = false;
       next.playback.allowedConcurrency = ["interrupt", "mix"];
       next.playback.defaultConcurrency = "mix";
@@ -993,7 +991,7 @@ describe("atomic profile saves", () => {
           expectedRevision: "0".repeat(64),
           profilePath,
           settings: settingsWith((next) => {
-            next.permissions.arbitraryLocalAudio = true;
+            next.permissions.arbitraryText = false;
           }),
           validate: async () => {
             validateCalls += 1;
@@ -1126,7 +1124,7 @@ describe("atomic profile saves", () => {
           expectedRevision: before.revision,
           profilePath: aliasPath,
           settings: settingsWith((next) => {
-            next.permissions.arbitraryLocalAudio = true;
+            next.permissions.arbitraryText = false;
           }),
           validate: async () => undefined
         }),
@@ -1158,7 +1156,7 @@ describe("atomic profile saves", () => {
           expectedRevision: before.revision,
           profilePath,
           settings: settingsWith((next) => {
-            next.permissions.arbitraryLocalAudio = true;
+            next.permissions.arbitraryText = false;
           }),
           validate: async () => {
             validateCalls += 1;
