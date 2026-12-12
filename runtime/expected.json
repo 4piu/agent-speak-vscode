@@ -1,5 +1,5 @@
 {
   "schema_version": 1,
-  "agent_speak_version": "0.2.0",
-  "linux_espeak_provider_version": "0.1.0"
+  "agent_speak_version": "0.3.0",
+  "linux_espeak_provider_version": "0.2.0"
 }
