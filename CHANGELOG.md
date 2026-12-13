@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.4 - 2026-12-12
 
 - Bundle Agent Speak 0.3.0 and, on Linux, eSpeak NG 0.2.0. Speech engines you
   installed yourself need updating too (eSpeak NG 0.2.0, Pocket TTS 0.3.0,
