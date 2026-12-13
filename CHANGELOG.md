@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.5 - 2026-12-13
+
+- Bundle Agent Speak 0.3.1. On Linux the bundled program now starts on
+  glibc 2.39 and later (Ubuntu 24.04, Debian 13, Fedora 40 or newer); 0.0.4's
+  needed glibc 2.43.
+- Agent Speak 0.3.1 says when a profile was written for an older version and
+  how to replace it, and tells an agent when no speech engine is set up yet.
+
 ## 0.0.4 - 2026-12-12
 
 - Bundle Agent Speak 0.3.0 and, on Linux, eSpeak NG 0.2.0. Speech engines you
