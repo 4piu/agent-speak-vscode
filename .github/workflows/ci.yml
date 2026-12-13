@@ -53,7 +53,7 @@ jobs:
             native_target: x86_64-pc-windows-msvc
             vsix_target: win32-x64
           - name: Linux x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             native_target: x86_64-unknown-linux-gnu
             vsix_target: linux-x64
 
